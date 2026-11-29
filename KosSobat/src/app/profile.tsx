@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
 import {
-  ArrowLeft,
   Bell,
   Building2,
   CheckCircle2,

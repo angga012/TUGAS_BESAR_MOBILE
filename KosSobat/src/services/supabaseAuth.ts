@@ -13,7 +13,7 @@ export async function registerApi(payload: {
   boardingHouseName?: string;
   propertyAddress?: string;
   propertyType?: 'putra' | 'putri' | 'campur';
-  rooms?: Array<{ number: string; floor: string }>;
+  rooms?: { number: string; floor: string }[];
 }) {
   const { data, error } = await getSupabase().auth.signUp({
     email: payload.email.trim().toLowerCase(),

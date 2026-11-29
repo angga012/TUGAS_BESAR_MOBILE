@@ -122,12 +122,17 @@ export function ChatWorkspace({ role }: { role: Role }) {
         if (queryError) throw queryError;
         setMessages(((data ?? []) as ChatMessage[]).reverse());
       } else {
+        const contactId = selectedContactId;
+        if (!contactId) {
+          setMessages([]);
+          return;
+        }
         const [sentResult, receivedResult] = await Promise.all([
           supabase.from('chat_messages').select(selectedColumns)
-            .eq('sender_id', userId).eq('recipient_id', selectedContactId)
+            .eq('sender_id', userId).eq('recipient_id', contactId)
             .order('created_at', { ascending: false }).limit(200),
           supabase.from('chat_messages').select(selectedColumns)
-            .eq('sender_id', selectedContactId).eq('recipient_id', userId)
+            .eq('sender_id', contactId).eq('recipient_id', userId)
             .order('created_at', { ascending: false }).limit(200),
         ]);
         if (sentResult.error) throw sentResult.error;

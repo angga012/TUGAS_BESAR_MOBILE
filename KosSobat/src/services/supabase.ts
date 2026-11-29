@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Database } from '../types/database';
 
-let client: ReturnType<typeof createClient> | undefined;
+let client: SupabaseClient<Database> | undefined;
 
 export function getSupabase() {
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -13,7 +14,7 @@ export function getSupabase() {
     );
   }
 
-  client ??= createClient(supabaseUrl, supabaseAnonKey, {
+  client ??= createClient<Database>(supabaseUrl, supabaseAnonKey, {
     auth: {
       storage: AsyncStorage,
       autoRefreshToken: true,

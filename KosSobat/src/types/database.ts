@@ -1,0 +1,90 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+type Table<Row, Required extends keyof Row = never> = {
+  Row: Row;
+  Insert: Partial<Row> & Pick<Row, Required>;
+  Update: Partial<Row>;
+  Relationships: [];
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      profiles: Table<{
+        id: string;
+        role: 'penghuni' | 'pemilik';
+        name: string;
+        phone: string | null;
+        room: string | null;
+        floor: string | null;
+        boarding_house_name: string | null;
+        property_id: string | null;
+        created_at: string;
+      }, 'id' | 'role' | 'name'>;
+      properties: Table<{
+        id: string;
+        owner_id: string;
+        name: string;
+        address: string;
+        type: 'putra' | 'putri' | 'campur';
+        created_at: string;
+      }, 'owner_id' | 'name' | 'address' | 'type'>;
+      property_rooms: Table<{
+        id: string;
+        property_id: string;
+        number: string;
+        floor: string;
+      }, 'property_id' | 'number' | 'floor'>;
+      users: Table<{
+        id: string;
+        email: string;
+        full_name: string;
+        phone: string | null;
+        role: 'penghuni' | 'pemilik';
+        activity_status: 'mahasiswa' | 'karyawan' | null;
+        institution: string | null;
+        room: string | null;
+        floor: string | null;
+        boarding_house_name: string | null;
+        property_id: string | null;
+        created_at: string;
+      }, 'id' | 'email' | 'full_name' | 'role'>;
+      invoices: Table<{
+        id: string;
+        resident_id: string;
+        period: string;
+        total: number;
+        due_date: string;
+        status: 'unpaid' | 'pending' | 'paid';
+        description: string | null;
+        created_at: string;
+      }, 'resident_id' | 'period' | 'total' | 'due_date'>;
+      announcements: Table<{
+        id: string;
+        category: 'penting' | 'agenda' | 'info';
+        title: string;
+        content: string;
+        published_at: string;
+        manager_note: string | null;
+      }, 'title' | 'content'>;
+      payment_confirmations: Table<{
+        id: string;
+        invoice_id: string;
+        resident_id: string;
+        payment_method: string;
+        submitted_at: string;
+      }, 'invoice_id' | 'resident_id' | 'payment_method'>;
+      chat_messages: Table<{
+        id: string;
+        sender_id: string;
+        recipient_id: string | null;
+        content: string;
+        created_at: string;
+      }, 'sender_id' | 'content'>;
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};

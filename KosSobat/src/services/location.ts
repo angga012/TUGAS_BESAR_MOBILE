@@ -2,7 +2,6 @@
 // Helper for getting device location using expo-location
 
 import * as Location from 'expo-location';
-import { Platform } from 'react-native';
 
 export async function getCurrentLocation() {
   try {
