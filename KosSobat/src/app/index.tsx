@@ -18,11 +18,13 @@ import {
   Zap,
 } from "lucide-react-native";
 import React, { useState, useEffect } from "react";
+import { getSupabase } from "../services/supabase";
 import { loginApi, resendSignupConfirmation } from "../services/supabaseAuth";
 import { registerForPushNotificationsAsync } from "../services/notification";
 import { getCurrentLocation } from "../services/location";
 import {
   Alert,
+  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -61,6 +63,37 @@ export default function LoginScreen() {
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [canResendConfirmation, setCanResendConfirmation] = useState(false);
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const supabase = getSupabase();
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!session) return;
+
+        const { data: profile, error: profileError } = await supabase
+          .from("users")
+          .select("role")
+          .eq("id", session.user.id)
+          .single();
+        if (profileError) throw profileError;
+        if (!active) return;
+
+        if (profile.role === "penghuni") router.replace("/home");
+        else if (profile.role === "pemilik") router.replace("/owner-home");
+        else await supabase.auth.signOut();
+      } catch (error) {
+        console.error("Gagal memulihkan sesi login:", error);
+      } finally {
+        if (active) setIsCheckingSession(false);
+      }
+    };
+    restoreSession();
+    return () => { active = false; };
+  }, []);
 
   const handleAutofillPenghuni = () => {
     setPenghuniIdentifier("0812-3456-7890");
@@ -175,6 +208,14 @@ export default function LoginScreen() {
       {resendNotice && <Text style={styles.authSuccessText}>{resendNotice}</Text>}
     </View>
   ) : null;
+
+  if (isCheckingSession) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { alignItems: "center", justifyContent: "center" }]}>
+        <ActivityIndicator size="large" color="#2563EB" />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>

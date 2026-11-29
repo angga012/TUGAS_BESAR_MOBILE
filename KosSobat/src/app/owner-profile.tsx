@@ -59,6 +59,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KOST_CONTACT, makePhoneCall } from '../services/telephonyService';
+import { getSupabase } from '../services/supabase';
 
 export default function OwnerProfileScreen() {
   const [roomPin, setRoomPin] = useState('#9182*');
@@ -116,15 +117,14 @@ export default function OwnerProfileScreen() {
     );
   };
 
-  const handleLogout = () => {
-    Alert.alert(
-      'Konfirmasi Keluar',
-      'Keluar dari portal pengelola KosKu Admin Suite?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        { text: 'Keluar', style: 'destructive', onPress: () => router.replace('/') },
-      ]
-    );
+  const handleLogout = async () => {
+    try {
+      const { error } = await getSupabase().auth.signOut();
+      if (error) throw error;
+      router.replace('/');
+    } catch (error) {
+      Alert.alert('Gagal keluar', error instanceof Error ? error.message : 'Silakan coba lagi.');
+    }
   };
 
   return (

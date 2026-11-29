@@ -40,25 +40,21 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getSupabase } from '../services/supabase';
 
 export default function ProfileScreen() {
   const [showPinModal, setShowPinModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [digitalPin, setDigitalPin] = useState('#9182*');
 
-  const handleLogout = () => {
-    Alert.alert(
-      'Konfirmasi Keluar',
-      'Apakah Anda yakin ingin keluar dari akun penghuni KosKu?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Keluar',
-          style: 'destructive',
-          onPress: () => router.replace('/'),
-        },
-      ]
-    );
+  const handleLogout = async () => {
+    try {
+      const { error } = await getSupabase().auth.signOut();
+      if (error) throw error;
+      router.replace('/');
+    } catch (error) {
+      Alert.alert('Gagal keluar', error instanceof Error ? error.message : 'Silakan coba lagi.');
+    }
   };
 
   const handleCopyPin = () => {
