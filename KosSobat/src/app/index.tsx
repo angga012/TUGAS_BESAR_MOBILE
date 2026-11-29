@@ -1,21 +1,17 @@
 import { router, useLocalSearchParams } from "expo-router";
 import {
   ArrowLeft,
-  ArrowRight,
   Building2,
-  Check,
   Eye,
   EyeOff,
   Home,
   Lock,
   Mail,
   MapPin,
-  MessageSquare,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   User,
-  Zap,
 } from "lucide-react-native";
 import React, { useState, useEffect } from "react";
 import { getSupabase } from "../services/supabase";
@@ -23,7 +19,6 @@ import { loginApi, resendSignupConfirmation } from "../services/supabaseAuth";
 import { registerForPushNotificationsAsync } from "../services/notification";
 import { getCurrentLocation } from "../services/location";
 import {
-  Alert,
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
@@ -36,7 +31,6 @@ import {
   TouchableOpacity,
   View,
   AppState,
-  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -52,13 +46,11 @@ export default function LoginScreen() {
   const [penghuniIdentifier, setPenghuniIdentifier] = useState("");
   const [penghuniPassword, setPenghuniPassword] = useState("");
   const [showPenghuniPassword, setShowPenghuniPassword] = useState(false);
-  const [rememberPenghuni, setRememberPenghuni] = useState(false);
 
   // Form Pemilik
   const [pemilikIdentifier, setPemilikIdentifier] = useState("");
   const [pemilikPassword, setPemilikPassword] = useState("");
   const [showPemilikPassword, setShowPemilikPassword] = useState(false);
-  const [rememberPemilik, setRememberPemilik] = useState(true);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [canResendConfirmation, setCanResendConfirmation] = useState(false);
@@ -94,36 +86,6 @@ export default function LoginScreen() {
     restoreSession();
     return () => { active = false; };
   }, []);
-
-  const handleAutofillPenghuni = () => {
-    setPenghuniIdentifier("0812-3456-7890");
-    setPenghuniPassword("123456");
-    Alert.alert(
-      "Autofill Berhasil",
-      "Data demo Rifa Fauziah (Kamar A12) telah diisikan.",
-    );
-  };
-
-  const handleAutofillPemilik = () => {
-    setPemilikIdentifier("hendra.pengelola@kosku.id");
-    setPemilikPassword("HarmoniLiving2024!");
-    Alert.alert(
-      "Akses Demo Cepat",
-      "Data demo Pak Hendra (Graha Harmoni Living) telah diisikan.",
-    );
-  };
-
-  // Telephony helper – open dialer with a phone number (e.g., for OTP)
-  const openDialer = (phoneNumber: string) => {
-    const url = `tel:${phoneNumber}`;
-    Linking.canOpenURL(url).then(supported => {
-      if (supported) {
-        Linking.openURL(url);
-      } else {
-        console.warn('Cannot open dialer for', phoneNumber);
-      }
-    });
-  };
 
   // Lifecycle: monitor app state changes
   useEffect(() => {
@@ -338,24 +300,6 @@ export default function LoginScreen() {
           {/* ==================== FORM PENGHUNI ==================== */}
           {role === "penghuni" && (
             <View style={styles.contentSection}>
-              {/* Autofill Card */}
-              <TouchableOpacity
-                style={styles.autofillCard}
-                onPress={handleAutofillPenghuni}
-                activeOpacity={0.8}
-              >
-                <View style={styles.autofillIconBox}>
-                  <Zap size={18} color="#2563EB" />
-                </View>
-                <View style={styles.autofillTextBox}>
-                  <Text style={styles.autofillLabel}>AUTOFILL INSTAN</Text>
-                  <Text style={styles.autofillDesc}>
-                    Demo: Rifa Fauziah (Kamar A12)
-                  </Text>
-                </View>
-                <ArrowRight size={18} color="#2563EB" />
-              </TouchableOpacity>
-
               {/* Input WhatsApp / Email */}
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Nomor WhatsApp atau Email</Text>
@@ -367,7 +311,7 @@ export default function LoginScreen() {
                   />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="0812-3456-7890 atau email"
+                    placeholder="Nomor telepon atau email"
                     placeholderTextColor="#94A3B8"
                     value={penghuniIdentifier}
                     onChangeText={setPenghuniIdentifier}
@@ -379,12 +323,12 @@ export default function LoginScreen() {
 
               {/* Input PIN */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Kata Sandi / PIN Kamar</Text>
+                <Text style={styles.inputLabel}>Kata Sandi</Text>
                 <View style={styles.inputWrap}>
                   <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="Masukkan sandi atau 6 digit PIN"
+                    placeholder="Masukkan kata sandi"
                     placeholderTextColor="#94A3B8"
                     value={penghuniPassword}
                     onChangeText={setPenghuniPassword}
@@ -407,28 +351,6 @@ export default function LoginScreen() {
 
               {confirmationFeedback}
 
-              {/* Remember Me & Forgot */}
-              <View style={styles.rowBetween}>
-                <TouchableOpacity
-                  style={styles.checkboxRow}
-                  activeOpacity={0.8}
-                  onPress={() => setRememberPenghuni(!rememberPenghuni)}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      rememberPenghuni && styles.checkboxBoxActive,
-                    ]}
-                  >
-                    {rememberPenghuni && <Check size={12} color="#FFFFFF" />}
-                  </View>
-                  <Text style={styles.checkboxLabel}>Ingat saya</Text>
-                </TouchableOpacity>
-                <TouchableOpacity activeOpacity={0.7}>
-                  <Text style={styles.linkText}>Lupa Kata Sandi?</Text>
-                </TouchableOpacity>
-              </View>
-
               {/* Tombol Login */}
               <TouchableOpacity
                 style={styles.primaryBtn}
@@ -437,31 +359,6 @@ export default function LoginScreen() {
               >
                 <Text style={styles.primaryBtnText}>Masuk Sekarang ➔</Text>
               </TouchableOpacity>
-
-              {/* Divider */}
-              <View style={styles.dividerRow}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>
-                  atau masuk lebih cepat dengan
-                </Text>
-                <View style={styles.dividerLine} />
-              </View>
-
-              {/* Social Login */}
-              <View style={styles.socialRow}>
-                <TouchableOpacity
-                  style={styles.socialBtn}
-                  activeOpacity={0.8}
-                  onPress={() => openDialer("081234567890")}
-                >
-                  <MessageSquare size={18} color="#16A34A" />
-                  <Text style={styles.socialBtnText}>WhatsApp OTP</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.socialBtn} activeOpacity={0.8}>
-                  <Mail size={17} color="#EA4335" />
-                  <Text style={styles.socialBtnText}>Google</Text>
-                </TouchableOpacity>
-              </View>
 
               {/* Footer Register */}
               <View style={styles.footerWrap}>
@@ -481,43 +378,12 @@ export default function LoginScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* Security Card */}
-              <View style={styles.securityCard}>
-                <View style={styles.securityIconBox}>
-                  <ShieldCheck size={20} color="#2563EB" />
-                </View>
-                <Text style={styles.securityText}>
-                  Dilindungi enkripsi data end-to-end KosSobat & IoT Smart
-                  Access
-                </Text>
-              </View>
             </View>
           )}
 
           {/* ==================== FORM PEMILIK ==================== */}
           {role === "pemilik" && (
             <View style={styles.contentSection}>
-              {/* Akses Demo Cepat */}
-              <TouchableOpacity
-                style={styles.autofillCard}
-                onPress={handleAutofillPemilik}
-                activeOpacity={0.8}
-              >
-                <View style={styles.autofillIconBox}>
-                  <Zap size={18} color="#2563EB" />
-                </View>
-                <View style={styles.autofillTextBox}>
-                  <Text style={styles.autofillLabel}>AKSES DEMO CEPAT</Text>
-                  <Text style={styles.autofillTitleBold}>
-                    Pak Hendra • Graha Harmoni Living
-                  </Text>
-                  <Text style={styles.autofillSub}>
-                    12 Kamar Aktif • Admin Utama
-                  </Text>
-                </View>
-                <ArrowRight size={18} color="#2563EB" />
-              </TouchableOpacity>
-
               {/* Input Email Pemilik */}
               <View style={styles.inputGroup}>
                 <View style={styles.labelWithTag}>
@@ -530,7 +396,7 @@ export default function LoginScreen() {
                   <Mail size={20} color="#94A3B8" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="hendra.pengelola@kosku.id"
+                    placeholder="Email pemilik"
                     placeholderTextColor="#94A3B8"
                     value={pemilikIdentifier}
                     onChangeText={setPemilikIdentifier}
@@ -566,28 +432,6 @@ export default function LoginScreen() {
               </View>
 
               {confirmationFeedback}
-
-              {/* Remember & Forgot */}
-              <View style={styles.rowBetween}>
-                <TouchableOpacity
-                  style={styles.checkboxRow}
-                  activeOpacity={0.8}
-                  onPress={() => setRememberPemilik(!rememberPemilik)}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBox,
-                      rememberPemilik && styles.checkboxBoxActive,
-                    ]}
-                  >
-                    {rememberPemilik && <Check size={12} color="#FFFFFF" />}
-                  </View>
-                  <Text style={styles.checkboxLabel}>Simpan perangkat ini</Text>
-                </TouchableOpacity>
-                <TouchableOpacity activeOpacity={0.7}>
-                  <Text style={styles.linkText}>Lupa Kata Sandi?</Text>
-                </TouchableOpacity>
-              </View>
 
               {/* Tombol Login Pemilik */}
               <TouchableOpacity

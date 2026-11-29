@@ -14,18 +14,17 @@ import {
   Mail,
   MessageSquare,
   Phone,
-  QrCode,
   ShieldCheck,
   User,
 } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
-  Modal,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -47,9 +46,13 @@ type ResidentProfile = {
 };
 
 export default function ProfileScreen() {
-  const [showQrModal, setShowQrModal] = useState(false);
   const [profile, setProfile] = useState<ResidentProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [isEditingHousing, setIsEditingHousing] = useState(false);
+  const [isSavingHousing, setIsSavingHousing] = useState(false);
+  const [housingName, setHousingName] = useState('');
+  const [roomNumber, setRoomNumber] = useState('');
+  const [floorNumber, setFloorNumber] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -67,19 +70,25 @@ export default function ProfileScreen() {
           .eq('id', user.id)
           .maybeSingle();
 
-        if (active) setProfile({
+        if (active) {
+          const nextProfile = {
           id: data?.id ?? user.id,
           name: data?.name ?? user.user_metadata?.name ?? user.email?.split('@')[0] ?? 'Nama belum tersedia',
           phone: data?.phone ?? user.user_metadata?.phone ?? null,
           role: data?.role ?? user.user_metadata?.role ?? 'penghuni',
-          room: data?.room ?? user.user_metadata?.room ?? null,
-          floor: data?.floor ?? user.user_metadata?.floor ?? null,
-          boarding_house_name: data?.boarding_house_name ?? user.user_metadata?.boarding_house_name ?? null,
+          room: user.user_metadata?.room ?? data?.room ?? null,
+          floor: user.user_metadata?.floor ?? data?.floor ?? null,
+          boarding_house_name: user.user_metadata?.boarding_house_name ?? data?.boarding_house_name ?? null,
           created_at: data?.created_at ?? user.created_at,
           email: user.email ?? '',
           activityStatus: user.user_metadata?.activity_status ?? null,
           institution: user.user_metadata?.institution ?? null,
-        });
+          };
+          setProfile(nextProfile);
+          setHousingName(nextProfile.boarding_house_name ?? '');
+          setRoomNumber(nextProfile.room ?? '');
+          setFloorNumber(nextProfile.floor ?? '');
+        }
         if (error && active) setProfileError('Data kamar belum dapat dimuat. Data diri akun ditampilkan dari pendaftaran.');
       } catch (error) {
         if (active) setProfileError(error instanceof Error ? error.message : 'Data profil gagal dimuat.');
@@ -106,6 +115,40 @@ export default function ProfileScreen() {
     }
   };
 
+  const handlePasswordReset = async () => {
+    if (!profile?.email) {
+      Alert.alert('Email tidak tersedia', 'Email akun tidak dapat ditemukan untuk mengirim tautan reset.');
+      return;
+    }
+    try {
+      const { error } = await getSupabase().auth.resetPasswordForEmail(profile.email);
+      if (error) throw error;
+      Alert.alert('Email terkirim', `Tautan reset kata sandi dikirim ke ${profile.email}.`);
+    } catch (error) {
+      Alert.alert('Gagal mengirim email', error instanceof Error ? error.message : 'Silakan coba lagi.');
+    }
+  };
+
+  const handleSaveHousing = async () => {
+    setIsSavingHousing(true);
+    try {
+      const values = {
+        boarding_house_name: housingName.trim() || null,
+        room: roomNumber.trim() || null,
+        floor: floorNumber.trim() || null,
+      };
+      const { error } = await getSupabase().auth.updateUser({ data: values });
+      if (error) throw error;
+      setProfile((current) => current ? { ...current, ...values } : current);
+      setIsEditingHousing(false);
+      Alert.alert('Tersimpan', 'Informasi hunian berhasil diperbarui.');
+    } catch (error) {
+      Alert.alert('Gagal menyimpan', error instanceof Error ? error.message : 'Silakan coba lagi.');
+    } finally {
+      setIsSavingHousing(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -125,7 +168,6 @@ export default function ProfileScreen() {
             activeOpacity={0.7}
             onPress={() => router.push('/announcements')}>
             <Bell size={18} color="#0F172A" />
-            <View style={styles.notifBadgeDot} />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.profileBtn}
@@ -145,9 +187,6 @@ export default function ProfileScreen() {
             <View style={styles.avatarWrap}>
               <View style={styles.avatarCircle}>
                 <Text style={styles.avatarInitials}>{initials}</Text>
-              </View>
-              <View style={styles.verifiedBadge}>
-                <CheckCircle2 size={14} color="#FFFFFF" />
               </View>
             </View>
 
@@ -179,26 +218,8 @@ export default function ProfileScreen() {
             </View>
           </View>
 
-          {/* Action Row */}
-          <View style={styles.profileActionRow}>
-            <TouchableOpacity
-              style={styles.editProfileBtn}
-              activeOpacity={0.8}
-              onPress={() => Alert.alert('Edit Profil', 'Data profil mengikuti informasi yang Anda isi saat mendaftar.')}>
-              <Edit2 size={14} color="#FFFFFF" />
-              <Text style={styles.editProfileBtnText}>Edit Profil</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.qrBtn}
-              activeOpacity={0.8}
-              onPress={() => setShowQrModal(true)}>
-              <QrCode size={18} color="#2563EB" />
-            </TouchableOpacity>
-          </View>
         </View>
 
-        {/* Informasi yang tidak diisi saat daftar hanya ditampilkan sebagai belum tersedia. */}
         <View style={styles.roomDetailCard}>
           <View style={styles.roomDetailHeader}>
             <View style={styles.roomIconBox}><DoorOpen size={19} color="#2563EB" /></View>
@@ -212,6 +233,30 @@ export default function ProfileScreen() {
             <Text style={styles.roomDetailSub}>{profile?.boarding_house_name || 'Nama kos belum terhubung'}</Text>
             <Text style={styles.roomDetailSub}>{profile?.floor ? `Lantai ${profile.floor}` : 'Lantai belum ditentukan'}</Text>
           </View>
+          {isEditingHousing ? (
+            <View style={styles.housingForm}>
+              <TextInput style={styles.housingInput} placeholder="Nama kos" placeholderTextColor="#94A3B8" value={housingName} onChangeText={setHousingName} />
+              <View style={styles.housingInputRow}>
+                <TextInput style={[styles.housingInput, { flex: 1 }]} placeholder="Nomor kamar" placeholderTextColor="#94A3B8" value={roomNumber} onChangeText={setRoomNumber} />
+                <TextInput style={[styles.housingInput, { width: 100 }]} placeholder="Lantai" placeholderTextColor="#94A3B8" value={floorNumber} onChangeText={setFloorNumber} />
+              </View>
+              <View style={styles.housingActions}>
+                <TouchableOpacity style={styles.housingCancelButton} onPress={() => setIsEditingHousing(false)} disabled={isSavingHousing}>
+                  <Text style={styles.housingCancelText}>Batal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.housingSaveButton} onPress={handleSaveHousing} disabled={isSavingHousing}>
+                  <Text style={styles.housingSaveText}>{isSavingHousing ? 'Menyimpan…' : 'Simpan'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.housingEditButton} onPress={() => setIsEditingHousing(true)}>
+              <Edit2 size={15} color="#2563EB" />
+              <Text style={styles.housingEditText}>
+                {profile?.room || profile?.floor || profile?.boarding_house_name ? 'Ubah Informasi Hunian' : 'Lengkapi Informasi Hunian'}
+              </Text>
+            </TouchableOpacity>
+          )}
           <View style={styles.facilitySection}>
             <Text style={styles.facilityHeading}>Fasilitas Hunian</Text>
             <View style={styles.facilityGrid}>
@@ -232,12 +277,7 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() =>
-              Alert.alert(
-                'Ganti Password',
-                `Instruksi ganti kata sandi akan dikirimkan ke email ${profile?.email || 'akun Anda'}.`
-              )
-            }>
+            onPress={handlePasswordReset}>
             <View style={styles.menuIconBox}>
               <KeyRound size={17} color="#2563EB" />
             </View>
@@ -291,37 +331,6 @@ export default function ProfileScreen() {
         <View style={{ height: 90 }} />
       </ScrollView>
 
-      {/* Modal QR Code Akses */}
-      <Modal
-        visible={showQrModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowQrModal(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <QrCode size={20} color="#2563EB" />
-              <Text style={styles.modalTitle}>QR ID Penghuni</Text>
-            </View>
-
-            <Text style={styles.modalDesc}>
-              Scan QR code ini di pemindai pos gerbang utama atau saat presensi:
-            </Text>
-
-            <View style={styles.qrDisplayBox}>
-              <QrCode size={130} color="#0F172A" />
-              <Text style={styles.qrIdText}>ID: {profile?.id.slice(0, 8) || 'belum tersedia'}</Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.closeModalBtn}
-              onPress={() => setShowQrModal(false)}>
-              <Text style={styles.closeModalBtnText}>Tutup</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
       {/* Bottom Navigation */}
       <View style={styles.bottomNav}>
         <TouchableOpacity
@@ -338,7 +347,6 @@ export default function ProfileScreen() {
           onPress={() => router.push('/forum')}>
           <View style={{ position: 'relative' }}>
             <MessageSquare size={21} color="#64748B" />
-            <View style={styles.navChatDot} />
           </View>
           <Text style={styles.navLabel}>Forum</Text>
         </TouchableOpacity>
@@ -681,6 +689,65 @@ const styles = StyleSheet.create({
     color: '#B45309',
     fontSize: 12,
     lineHeight: 18,
+  },
+  housingForm: {
+    gap: 9,
+  },
+  housingInputRow: {
+    flexDirection: 'row',
+    gap: 9,
+  },
+  housingInput: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    color: '#0F172A',
+    fontSize: 13,
+  },
+  housingActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 9,
+  },
+  housingCancelButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  housingCancelText: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  housingSaveButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#2563EB',
+  },
+  housingSaveText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  housingEditButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+  },
+  housingEditText: {
+    color: '#1D4ED8',
+    fontSize: 12,
+    fontWeight: '700',
   },
   facilityHeading: {
     fontSize: 11,

@@ -59,6 +59,9 @@ export default function RegisterScreen() {
   const [emailPenghuni, setEmailPenghuni] = useState('');
   const [statusAktivitas, setStatusAktivitas] = useState<StatusAktivitas>('mahasiswa');
   const [instansiJurusan, setInstansiJurusan] = useState('');
+  const [namaKosPenghuni, setNamaKosPenghuni] = useState('');
+  const [nomorKamarPenghuni, setNomorKamarPenghuni] = useState('');
+  const [lantaiKamarPenghuni, setLantaiKamarPenghuni] = useState('');
 
   const [sandiPenghuni, setSandiPenghuni] = useState('');
   const [konfirmasiSandiPenghuni, setKonfirmasiSandiPenghuni] = useState('');
@@ -120,6 +123,9 @@ export default function RegisterScreen() {
         role: 'penghuni',
         activityStatus: statusAktivitas,
         institution: instansiJurusan,
+        boardingHouseName: namaKosPenghuni,
+        room: nomorKamarPenghuni,
+        floor: lantaiKamarPenghuni,
       });
       if (result.hasSession) {
         router.replace('/home');
@@ -445,6 +451,57 @@ export default function RegisterScreen() {
                 </View>
               </View>
 
+              {/* Informasi Hunian */}
+              <View style={styles.cardSection}>
+                <View style={styles.sectionHeaderRow}>
+                  <Building2 size={18} color="#2563EB" />
+                  <Text style={styles.sectionTitle}>Informasi Hunian</Text>
+                </View>
+                <Text style={styles.infoHintText}>
+                  Isi jika sudah mengetahui data kos dan kamar. Bagian ini tidak menghubungkan akun ke properti pemilik.
+                </Text>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Nama Kos <Text style={styles.optionalText}>Opsional</Text></Text>
+                  <View style={styles.inputWrap}>
+                    <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="Masukkan nama kos"
+                      placeholderTextColor="#94A3B8"
+                      value={namaKosPenghuni}
+                      onChangeText={setNamaKosPenghuni}
+                    />
+                  </View>
+                </View>
+                <View style={styles.roomInputRow}>
+                  <View style={[styles.inputGroup, styles.roomInputField]}>
+                    <Text style={styles.inputLabel}>Nomor Kamar <Text style={styles.optionalText}>Opsional</Text></Text>
+                    <View style={styles.inputWrap}>
+                      <TextInput
+                        style={[styles.textInput, { paddingLeft: 12 }]}
+                        placeholder="Contoh: 12"
+                        placeholderTextColor="#94A3B8"
+                        value={nomorKamarPenghuni}
+                        onChangeText={setNomorKamarPenghuni}
+                      />
+                    </View>
+                  </View>
+                  <View style={[styles.inputGroup, styles.roomFloorInput]}>
+                    <Text style={styles.inputLabel}>Lantai <Text style={styles.optionalText}>Opsional</Text></Text>
+                    <View style={styles.inputWrap}>
+                      <TextInput
+                        style={[styles.textInput, { paddingLeft: 12 }]}
+                        placeholder="Contoh: 2"
+                        placeholderTextColor="#94A3B8"
+                        value={lantaiKamarPenghuni}
+                        onChangeText={setLantaiKamarPenghuni}
+                        keyboardType="number-pad"
+                      />
+                    </View>
+                  </View>
+                </View>
+              </View>
+
               {/* Card 3: Keamanan Akun */}
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
@@ -523,7 +580,7 @@ export default function RegisterScreen() {
                   <Text style={styles.termsText}>
                     Saya menyetujui <Text style={styles.termsLink}>Syarat & Ketentuan</Text>{' '}
                     serta{' '}
-                    <Text style={styles.termsLink}>Tata Tertib Kos Harmony Living</Text>{' '}
+                    <Text style={styles.termsLink}>Tata Tertib Kos</Text>{' '}
                     yang berlaku untuk kenyamanan bersama.
                   </Text>
                 </TouchableOpacity>
@@ -635,7 +692,7 @@ export default function RegisterScreen() {
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="Contoh: Graha Harmoni Living"
+                      placeholder="Nama properti kos"
                       placeholderTextColor="#94A3B8"
                       value={namaProperti}
                       onChangeText={setNamaProperti}
@@ -1180,6 +1237,11 @@ const styles = StyleSheet.create({
   },
   requiredStar: {
     color: '#EF4444',
+  },
+  optionalText: {
+    color: '#64748B',
+    fontSize: 10,
+    fontWeight: '500',
   },
   inputWrap: {
     flexDirection: 'row',

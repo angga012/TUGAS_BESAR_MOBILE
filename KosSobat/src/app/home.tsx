@@ -49,14 +49,13 @@ export default function BerandaPenghuniScreen() {
             <Text style={styles.miniLogoText}>K</Text>
           </View>
           <View>
-            <Text style={styles.headerSub}>KOST HARMONY LIVING</Text>
+            <Text style={styles.headerSub}>{data?.penghuni.namaKos || 'Kos belum terhubung'}</Text>
             <Text style={styles.headerTitle}>Beranda</Text>
           </View>
         </View>
 
         <TouchableOpacity style={styles.notifBtn} activeOpacity={0.7} onPress={() => router.push('/announcements' as any)}>
           <Bell size={20} color="#0F172A" />
-          <View style={styles.notifBadgeDot} />
         </TouchableOpacity>
       </View>
 
@@ -108,7 +107,7 @@ export default function BerandaPenghuniScreen() {
               <View style={styles.roomPill}>
                 <DoorOpen size={14} color="#BFDBFE" />
                 <Text style={styles.roomText}>
-                  Penghuni Kamar {data?.penghuni.kamar ?? 'A12'}
+                  {data?.penghuni.kamar ? `Penghuni Kamar ${data.penghuni.kamar}` : 'Data kamar belum tersedia'}
                 </Text>
               </View>
             </View>
@@ -128,7 +127,7 @@ export default function BerandaPenghuniScreen() {
 
                 <View style={styles.dueDateBadge}>
                   <Text style={styles.dueDateText}>
-                    Jatuh Tempo {data?.tagihanTerkini.sisaHari ?? 5} Hari
+                    {data?.tagihanTerkini.id && data.tagihanTerkini.id !== '-' ? `Jatuh Tempo ${data.tagihanTerkini.sisaHari} Hari` : 'Belum ada tagihan'}
                   </Text>
                 </View>
               </View>
@@ -137,7 +136,7 @@ export default function BerandaPenghuniScreen() {
                 <View>
                   <Text style={styles.billAmountLabel}>Total Perlu Dibayar</Text>
                   <Text style={styles.billAmountValue}>
-                    {formatRupiah(data?.tagihanTerkini.total ?? 1150000)}
+                    {formatRupiah(data?.tagihanTerkini.total ?? 0)}
                   </Text>
                 </View>
 
@@ -281,13 +280,13 @@ export default function BerandaPenghuniScreen() {
                 </View>
                 <View style={styles.paymentDetailBox}>
                   <Text style={styles.paymentPeriod}>
-                    Bulan {data?.tagihanTerkini.periode ?? 'Oktober 2026'}
+                    {data?.tagihanTerkini.periode && data.tagihanTerkini.periode !== '-' ? `Bulan ${data.tagihanTerkini.periode}` : 'Belum ada tagihan'}
                   </Text>
                   <Text style={styles.paymentAmount}>
-                    {formatRupiah(data?.tagihanTerkini.total ?? 1150000)}
+                    {formatRupiah(data?.tagihanTerkini.total ?? 0)}
                   </Text>
                   <Text style={styles.paymentSub}>
-                    {data?.tagihanTerkini.keterangan ?? 'Termasuk Wi-Fi & Sampah'}
+                    {data?.tagihanTerkini.keterangan && data.tagihanTerkini.keterangan !== '-' ? data.tagihanTerkini.keterangan : 'Rincian tagihan belum tersedia'}
                   </Text>
                 </View>
                 <View style={[
@@ -295,7 +294,9 @@ export default function BerandaPenghuniScreen() {
                   data?.tagihanTerkini.status === 'lunas' && styles.paidPill,
                 ]}>
                   <Text style={styles.unpaidText}>
-                    {data?.tagihanTerkini.status === 'lunas' ? 'Lunas' : 'Belum\nBayar'}
+                    {data?.tagihanTerkini.id && data.tagihanTerkini.id !== '-'
+                      ? data.tagihanTerkini.status === 'lunas' ? 'Lunas' : data.tagihanTerkini.status === 'menunggu_verifikasi' ? 'Menunggu\nVerifikasi' : 'Belum\nBayar'
+                      : 'Kosong'}
                   </Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
@@ -322,7 +323,6 @@ export default function BerandaPenghuniScreen() {
           onPress={() => router.push('/forum')}>
           <View style={{ position: 'relative' }}>
             <MessageSquare size={21} color="#64748B" />
-            <View style={styles.navChatDot} />
           </View>
           <Text style={styles.navLabel}>Chat</Text>
         </TouchableOpacity>
