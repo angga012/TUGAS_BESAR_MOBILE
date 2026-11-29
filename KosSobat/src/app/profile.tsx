@@ -3,35 +3,25 @@ import {
   ArrowLeft,
   Bell,
   Building2,
-  Calendar,
   CheckCircle2,
   ChevronRight,
-  Copy,
   DoorOpen,
   Edit2,
-  Eye,
-  EyeOff,
   HelpCircle,
   Home,
   KeyRound,
-  Lock,
   LogOut,
   Mail,
-  MapPin,
   MessageSquare,
   Phone,
   QrCode,
   ShieldCheck,
-  Smartphone,
-  Sparkles,
   User,
-  Zap,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Modal,
-  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -42,10 +32,69 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
+type ResidentProfile = {
+  id: string;
+  name: string;
+  phone: string | null;
+  role: string;
+  room: string | null;
+  floor: string | null;
+  boarding_house_name: string | null;
+  created_at: string;
+  email: string;
+  activityStatus: string | null;
+  institution: string | null;
+};
+
 export default function ProfileScreen() {
-  const [showPinModal, setShowPinModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
-  const [digitalPin, setDigitalPin] = useState('#9182*');
+  const [profile, setProfile] = useState<ResidentProfile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      try {
+        const supabase = getSupabase();
+        const { data: authResult, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+        const user = authResult.user;
+        if (!user) throw new Error('Sesi akun tidak ditemukan. Silakan masuk kembali.');
+
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('id, name, phone, role, room, floor, boarding_house_name, created_at')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (active) setProfile({
+          id: data?.id ?? user.id,
+          name: data?.name ?? user.user_metadata?.name ?? user.email?.split('@')[0] ?? 'Nama belum tersedia',
+          phone: data?.phone ?? user.user_metadata?.phone ?? null,
+          role: data?.role ?? user.user_metadata?.role ?? 'penghuni',
+          room: data?.room ?? user.user_metadata?.room ?? null,
+          floor: data?.floor ?? user.user_metadata?.floor ?? null,
+          boarding_house_name: data?.boarding_house_name ?? user.user_metadata?.boarding_house_name ?? null,
+          created_at: data?.created_at ?? user.created_at,
+          email: user.email ?? '',
+          activityStatus: user.user_metadata?.activity_status ?? null,
+          institution: user.user_metadata?.institution ?? null,
+        });
+        if (error && active) setProfileError('Data kamar belum dapat dimuat. Data diri akun ditampilkan dari pendaftaran.');
+      } catch (error) {
+        if (active) setProfileError(error instanceof Error ? error.message : 'Data profil gagal dimuat.');
+      }
+    };
+    loadProfile();
+    return () => { active = false; };
+  }, []);
+
+  const displayName = profile?.name || 'Nama belum tersedia';
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'P';
+  const joinedDate = profile?.created_at
+    ? new Date(profile.created_at).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
+    : 'Belum tersedia';
+  const facilities = ['Parkiran', 'WC Bersama', 'Dapur', 'Wifi & Air', 'Kasur, Lemari, & Bantal'];
 
   const handleLogout = async () => {
     try {
@@ -55,10 +104,6 @@ export default function ProfileScreen() {
     } catch (error) {
       Alert.alert('Gagal keluar', error instanceof Error ? error.message : 'Silakan coba lagi.');
     }
-  };
-
-  const handleCopyPin = () => {
-    Alert.alert('PIN Disalin', 'PIN Pintu Digital #9182* berhasil disalin.');
   };
 
   return (
@@ -85,7 +130,7 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={styles.profileBtn}
             activeOpacity={0.7}
-            onPress={() => Alert.alert('Profil', 'Akun aktif: Rifa Fauziah (Kamar A12)')}>
+            onPress={() => Alert.alert('Profil', `Akun aktif: ${displayName}`)}>
             <User size={18} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -99,7 +144,7 @@ export default function ProfileScreen() {
           <View style={styles.profileHeaderRow}>
             <View style={styles.avatarWrap}>
               <View style={styles.avatarCircle}>
-                <Text style={styles.avatarInitials}>RF</Text>
+                <Text style={styles.avatarInitials}>{initials}</Text>
               </View>
               <View style={styles.verifiedBadge}>
                 <CheckCircle2 size={14} color="#FFFFFF" />
@@ -107,18 +152,25 @@ export default function ProfileScreen() {
             </View>
 
             <View style={styles.profileNameMeta}>
-              <Text style={styles.profileName}>Rifa Fauziah</Text>
+              <Text style={styles.profileName}>{displayName}</Text>
               <View style={styles.subMetaRow}>
                 <ShieldCheck size={13} color="#2563EB" />
-                <Text style={styles.subMetaText}>Penghuni sejak Jan 2025</Text>
+                <Text style={styles.subMetaText}>Terdaftar sejak {joinedDate}</Text>
               </View>
               <View style={styles.contactItemRow}>
                 <Phone size={12} color="#64748B" />
-                <Text style={styles.contactItemText}>+62 812-3456-7890</Text>
+                <Text style={styles.contactItemText}>{profile?.phone || 'Nomor telepon belum diisi'}</Text>
               </View>
               <View style={styles.contactItemRow}>
                 <Mail size={12} color="#64748B" />
-                <Text style={styles.contactItemText}>rifa.fauziah@email.com</Text>
+                <Text style={styles.contactItemText}>{profile?.email || 'Email belum tersedia'}</Text>
+              </View>
+              <View style={styles.contactItemRow}>
+                <Building2 size={12} color="#64748B" />
+                <Text style={styles.contactItemText}>
+                  {profile?.activityStatus === 'mahasiswa' ? 'Mahasiswa' : profile?.activityStatus === 'karyawan' ? 'Karyawan' : 'Status aktivitas belum diisi'}
+                  {profile?.institution ? ` · ${profile.institution}` : ''}
+                </Text>
               </View>
             </View>
 
@@ -132,12 +184,7 @@ export default function ProfileScreen() {
             <TouchableOpacity
               style={styles.editProfileBtn}
               activeOpacity={0.8}
-              onPress={() =>
-                Alert.alert(
-                  'Edit Profil',
-                  'Perbarui data kontak dan nomor darurat Anda.'
-                )
-              }>
+              onPress={() => Alert.alert('Edit Profil', 'Data profil mengikuti informasi yang Anda isi saat mendaftar.')}>
               <Edit2 size={14} color="#FFFFFF" />
               <Text style={styles.editProfileBtnText}>Edit Profil</Text>
             </TouchableOpacity>
@@ -151,76 +198,33 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* 2. Detail Kamar & Sewa Card */}
+        {/* Informasi yang tidak diisi saat daftar hanya ditampilkan sebagai belum tersedia. */}
         <View style={styles.roomDetailCard}>
           <View style={styles.roomDetailHeader}>
-            <View style={styles.roomIconBox}>
-              <DoorOpen size={19} color="#2563EB" />
-            </View>
+            <View style={styles.roomIconBox}><DoorOpen size={19} color="#2563EB" /></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.roomDetailTitle}>Detail Kamar & Sewa</Text>
-              <Text style={styles.roomDetailSub}>Data unit hunian Anda</Text>
-            </View>
-            <View style={styles.floorPill}>
-              <Text style={styles.floorPillText}>Lantai 2</Text>
+              <Text style={styles.roomDetailTitle}>Informasi Hunian</Text>
+              <Text style={styles.roomDetailSub}>Data kamar yang tercatat pada akun</Text>
             </View>
           </View>
-
-          {/* Room Number Highlight Box */}
           <View style={styles.roomNumberHighlight}>
-            <Text style={styles.roomHighlightText}>Kamar A12</Text>
+            <Text style={styles.roomHighlightText}>{profile?.room ? `Kamar ${profile.room}` : 'Kamar belum ditentukan'}</Text>
+            <Text style={styles.roomDetailSub}>{profile?.boarding_house_name || 'Nama kos belum terhubung'}</Text>
+            <Text style={styles.roomDetailSub}>{profile?.floor ? `Lantai ${profile.floor}` : 'Lantai belum ditentukan'}</Text>
           </View>
-
-          {/* 2 Columns: Periode Sewa & Akses Kunci */}
-          <View style={styles.metaTwoCol}>
-            <View style={styles.metaColBox}>
-              <View style={styles.metaColHeader}>
-                <Calendar size={13} color="#2563EB" />
-                <Text style={styles.metaColTitle}>Periode Sewa</Text>
-              </View>
-              <Text style={styles.metaColVal}>15 Jan 2025 – 15 Jan 2027</Text>
-              <Text style={styles.metaColBlue}>Jatuh tempo tgl 15/bln</Text>
-            </View>
-
-            <View style={styles.metaColBox}>
-              <View style={styles.metaColHeader}>
-                <Lock size={13} color="#2563EB" />
-                <Text style={styles.metaColTitle}>Akses Kunci</Text>
-              </View>
-              <Text style={styles.metaColVal}>Smart Lock + Fisik</Text>
-              <TouchableOpacity
-                onPress={() => setShowPinModal(true)}
-                activeOpacity={0.7}>
-                <Text style={styles.metaColLink}>Lihat PIN Digital ➔</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* Facilities List */}
           <View style={styles.facilitySection}>
-            <Text style={styles.facilityHeading}>Fasilitas Kamar:</Text>
-            <View style={styles.facilityTagsWrap}>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>❄️ AC 1 PK</Text>
-              </View>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>🛏️ Springbed Single</Text>
-              </View>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>🚪 Lemari 2 Pintu</Text>
-              </View>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>🪑 Meja Belajar</Text>
-              </View>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>⚡ Token Mandiri</Text>
-              </View>
-              <View style={styles.tagPill}>
-                <Text style={styles.tagPillText}>🚿 Kamar Mandi Dalam</Text>
-              </View>
+            <Text style={styles.facilityHeading}>Fasilitas Hunian</Text>
+            <View style={styles.facilityGrid}>
+              {facilities.map((facility) => (
+                <View key={facility} style={styles.facilityCard}>
+                  <View style={styles.facilityCheck}><CheckCircle2 size={16} color="#15803D" /></View>
+                  <Text style={styles.facilityCardText}>{facility}</Text>
+                </View>
+              ))}
             </View>
           </View>
         </View>
+        {profileError && <Text style={styles.profileError}>{profileError}</Text>}
 
         {/* 3. Settings & Account Menu Items */}
         <View style={styles.menuContainer}>
@@ -231,7 +235,7 @@ export default function ProfileScreen() {
             onPress={() =>
               Alert.alert(
                 'Ganti Password',
-                'Instruksi ganti kata sandi telah dikirimkan ke email rifa.fauziah@email.com'
+                `Instruksi ganti kata sandi akan dikirimkan ke email ${profile?.email || 'akun Anda'}.`
               )
             }>
             <View style={styles.menuIconBox}>
@@ -287,44 +291,6 @@ export default function ProfileScreen() {
         <View style={{ height: 90 }} />
       </ScrollView>
 
-      {/* Modal PIN Kunci Digital */}
-      <Modal
-        visible={showPinModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowPinModal(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalHeader}>
-              <Lock size={20} color="#2563EB" />
-              <Text style={styles.modalTitle}>PIN Kunci Digital Kamar</Text>
-            </View>
-
-            <Text style={styles.modalDesc}>
-              Gunakan kombinasi kode ini pada Smart Door Lock Kamar A12:
-            </Text>
-
-            <View style={styles.pinCodeBox}>
-              <Text style={styles.pinCodeText}>{digitalPin}</Text>
-              <TouchableOpacity onPress={handleCopyPin}>
-                <Copy size={18} color="#2563EB" />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalSubInfo}>
-              PIN ini terenkripsi dan otomatis tersinkronisasi dengan master IoT
-              gerbang utama.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.closeModalBtn}
-              onPress={() => setShowPinModal(false)}>
-              <Text style={styles.closeModalBtnText}>Tutup</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
       {/* Modal QR Code Akses */}
       <Modal
         visible={showQrModal}
@@ -344,7 +310,7 @@ export default function ProfileScreen() {
 
             <View style={styles.qrDisplayBox}>
               <QrCode size={130} color="#0F172A" />
-              <Text style={styles.qrIdText}>ID: KSK-2024-A12</Text>
+              <Text style={styles.qrIdText}>ID: {profile?.id.slice(0, 8) || 'belum tersedia'}</Text>
             </View>
 
             <TouchableOpacity
@@ -675,6 +641,46 @@ const styles = StyleSheet.create({
   facilitySection: {
     gap: 8,
     marginTop: 4,
+  },
+  facilityGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  facilityCard: {
+    width: '48%',
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  facilityCheck: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#DCFCE7',
+  },
+  facilityCardText: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  profileError: {
+    marginHorizontal: 4,
+    color: '#B45309',
+    fontSize: 12,
+    lineHeight: 18,
   },
   facilityHeading: {
     fontSize: 11,

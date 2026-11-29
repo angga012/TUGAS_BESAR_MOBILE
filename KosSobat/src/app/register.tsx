@@ -58,7 +58,7 @@ export default function RegisterScreen() {
   const [waPenghuni, setWaPenghuni] = useState('');
   const [emailPenghuni, setEmailPenghuni] = useState('');
   const [statusAktivitas, setStatusAktivitas] = useState<StatusAktivitas>('mahasiswa');
-  const [instansiJurusan, setInstansiJurusan] = useState('UMM - Desain Grafis');
+  const [instansiJurusan, setInstansiJurusan] = useState('');
 
   const [sandiPenghuni, setSandiPenghuni] = useState('');
   const [konfirmasiSandiPenghuni, setKonfirmasiSandiPenghuni] = useState('');
