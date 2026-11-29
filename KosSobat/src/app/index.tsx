@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,7 +17,10 @@ import {
   User,
   Zap,
 } from "lucide-react-native";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { loginApi, resendSignupConfirmation } from "../services/supabaseAuth";
+import { registerForPushNotificationsAsync } from "../services/notification";
+import { getCurrentLocation } from "../services/location";
 import {
   Alert,
   Image,
@@ -30,6 +33,8 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  AppState,
+  Linking,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -38,7 +43,8 @@ type Role = "penghuni" | "pemilik";
 const APP_LOGO = require("../Prototype/logo.png");
 
 export default function LoginScreen() {
-  const [role, setRole] = useState<Role>("penghuni");
+  const params = useLocalSearchParams<{ role?: string; registered?: string }>();
+  const [role, setRole] = useState<Role>(params.role === "pemilik" ? "pemilik" : "penghuni");
 
   // Form Penghuni
   const [penghuniIdentifier, setPenghuniIdentifier] = useState("");
@@ -47,12 +53,14 @@ export default function LoginScreen() {
   const [rememberPenghuni, setRememberPenghuni] = useState(false);
 
   // Form Pemilik
-  const [pemilikIdentifier, setPemilikIdentifier] = useState(
-    "hendra.pengelola@kosku.id",
-  );
-  const [pemilikPassword, setPemilikPassword] = useState("HarmoniLiving2024!");
+  const [pemilikIdentifier, setPemilikIdentifier] = useState("");
+  const [pemilikPassword, setPemilikPassword] = useState("");
   const [showPemilikPassword, setShowPemilikPassword] = useState(false);
   const [rememberPemilik, setRememberPemilik] = useState(true);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [canResendConfirmation, setCanResendConfirmation] = useState(false);
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
 
   const handleAutofillPenghuni = () => {
     setPenghuniIdentifier("0812-3456-7890");
@@ -72,27 +80,101 @@ export default function LoginScreen() {
     );
   };
 
-  const handleLogin = () => {
-    if (role === "penghuni") {
-      if (!penghuniIdentifier || !penghuniPassword) {
-        Alert.alert(
-          "Peringatan",
-          "Silakan masukkan nomor WhatsApp/Email dan PIN kamar.",
-        );
-        return;
+  // Telephony helper – open dialer with a phone number (e.g., for OTP)
+  const openDialer = (phoneNumber: string) => {
+    const url = `tel:${phoneNumber}`;
+    Linking.canOpenURL(url).then(supported => {
+      if (supported) {
+        Linking.openURL(url);
+      } else {
+        console.warn('Cannot open dialer for', phoneNumber);
       }
-      router.push("/home");
-    } else {
-      if (!pemilikIdentifier || !pemilikPassword) {
-        Alert.alert(
-          "Peringatan",
-          "Silakan masukkan email pengelola dan kata sandi.",
-        );
-        return;
+    });
+  };
+
+  // Lifecycle: monitor app state changes
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      console.log('AppState changed to', nextState);
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // Initialize push notifications and fetch device location on mount
+  useEffect(() => {
+    (async () => {
+      await registerForPushNotificationsAsync();
+      const loc = await getCurrentLocation();
+      if (loc) {
+        console.log('Current location:', loc);
       }
-      router.push("/owner-home");
+    })();
+  }, []);
+
+
+
+  const handleLogin = async () => {
+    setLoginError(null);
+    setResendNotice(null);
+    setCanResendConfirmation(false);
+    try {
+      const payload = {
+        identifier: role === "penghuni" ? penghuniIdentifier : pemilikIdentifier,
+        password: role === "penghuni" ? penghuniPassword : pemilikPassword,
+        role,
+      };
+      await loginApi(payload);
+      // Navigate after successful login
+      if (role === "penghuni") {
+        router.push("/home");
+      } else {
+        router.push("/owner-home");
+      }
+    } catch (e) {
+      const authError = e as { message?: string; code?: string };
+      const message = authError?.message ?? "Silakan periksa email/nomor telepon dan kata sandi Anda.";
+      const isEmailUnconfirmed = authError?.code === "email_not_confirmed" || message.toLowerCase().includes("email not confirmed");
+      setLoginError(
+        isEmailUnconfirmed
+          ? "Email belum dikonfirmasi. Buka email konfirmasi dari Supabase sebelum masuk."
+          : message,
+      );
+      setCanResendConfirmation(isEmailUnconfirmed);
     }
   };
+
+  const handleResendConfirmation = async () => {
+    const email = role === "penghuni" ? penghuniIdentifier.trim() : pemilikIdentifier.trim();
+    if (!email.includes("@")) {
+      setLoginError("Masukkan alamat email yang digunakan saat mendaftar.");
+      return;
+    }
+
+    setIsResendingConfirmation(true);
+    setResendNotice(null);
+    try {
+      await resendSignupConfirmation(email);
+      setResendNotice("Email konfirmasi dikirim ulang. Periksa kotak masuk dan folder spam.");
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "Gagal mengirim ulang email konfirmasi.");
+    } finally {
+      setIsResendingConfirmation(false);
+    }
+  };
+
+  const confirmationFeedback = (loginError || resendNotice) ? (
+    <View style={styles.authFeedback}>
+      {loginError && <Text style={styles.authErrorText}>{loginError}</Text>}
+      {canResendConfirmation && (
+        <TouchableOpacity onPress={handleResendConfirmation} disabled={isResendingConfirmation}>
+          <Text style={styles.resendLinkText}>
+            {isResendingConfirmation ? "Mengirim email..." : "Kirim ulang email konfirmasi"}
+          </Text>
+        </TouchableOpacity>
+      )}
+      {resendNotice && <Text style={styles.authSuccessText}>{resendNotice}</Text>}
+    </View>
+  ) : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -106,6 +188,11 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {params.registered === "1" && (
+            <Text style={{ color: "#1D4ED8", backgroundColor: "#EFF6FF", padding: 12, borderRadius: 10, marginBottom: 12 }}>
+              Pendaftaran berhasil. Verifikasi email Anda terlebih dahulu, lalu masuk dengan akun baru.
+            </Text>
+          )}
           {/* Top Bar */}
           <View style={styles.topBar}>
             <TouchableOpacity style={styles.circleBtn} activeOpacity={0.7}>
@@ -277,6 +364,8 @@ export default function LoginScreen() {
                 </View>
               </View>
 
+              {confirmationFeedback}
+
               {/* Remember Me & Forgot */}
               <View style={styles.rowBetween}>
                 <TouchableOpacity
@@ -319,7 +408,11 @@ export default function LoginScreen() {
 
               {/* Social Login */}
               <View style={styles.socialRow}>
-                <TouchableOpacity style={styles.socialBtn} activeOpacity={0.8}>
+                <TouchableOpacity
+                  style={styles.socialBtn}
+                  activeOpacity={0.8}
+                  onPress={() => openDialer("081234567890")}
+                >
                   <MessageSquare size={18} color="#16A34A" />
                   <Text style={styles.socialBtnText}>WhatsApp OTP</Text>
                 </TouchableOpacity>
@@ -430,6 +523,8 @@ export default function LoginScreen() {
                   </TouchableOpacity>
                 </View>
               </View>
+
+              {confirmationFeedback}
 
               {/* Remember & Forgot */}
               <View style={styles.rowBetween}>
@@ -825,6 +920,17 @@ const styles = StyleSheet.create({
   checkboxBoxActive: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
   checkboxLabel: { fontSize: 13, color: "#475569" },
   linkText: { fontSize: 13, color: "#2563EB", fontWeight: "600" },
+  authFeedback: {
+    gap: 8,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  authErrorText: { color: "#B91C1C", fontSize: 13, lineHeight: 19 },
+  authSuccessText: { color: "#166534", fontSize: 13, lineHeight: 19 },
+  resendLinkText: { color: "#1D4ED8", fontSize: 13, fontWeight: "700" },
 
   primaryBtn: {
     backgroundColor: "#2563EB",

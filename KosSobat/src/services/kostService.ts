@@ -1,91 +1,76 @@
 /**
  * kostService.ts
  * Layer service khusus untuk mengelola permintaan data aplikasi KosSobat.
- * Menggunakan apiRequest (fetch + async/await) dengan fallback data cerdas
- * agar aplikasi tetap berjalan lancar saat backend dalam masa pengembangan/offline.
+ * Mengambil data dashboard dari Supabase.
  */
 
 import { DashboardData } from '../types/api';
-import { apiRequest } from './apiClient';
-
-// Data mock cadangan yang menyerupai respons backend nyata
-const MOCK_DASHBOARD_DATA: DashboardData = {
-  penghuni: {
-    id: 'USR-8901',
-    nama: 'Marshell',
-    kamar: 'A12',
-    namaKos: 'Kost Harmony Living',
-  },
-  tagihanTerkini: {
-    id: 'INV-2026-10-A12',
-    periode: 'Oktober 2026',
-    total: 1150000,
-    jatuhTempo: '15 Oktober 2026',
-    sisaHari: 5,
-    status: 'belum_bayar',
-    keterangan: 'Termasuk Wi-Fi & Sampah',
-  },
-  pengumuman: [
-    {
-      id: 'ANN-01',
-      kategori: 'penting',
-      judul: 'Pemadaman Air Sementara',
-      konten: 'Jadwal: 14.00 – 16.00 WIB untuk pembersihan berkala tandon utama lantai 3.',
-      tanggal: '10 Oktober 2026',
-      catatanPengelola: 'Harap menampung air secukupnya sebelum pukul 13.30 WIB.',
-    },
-    {
-      id: 'ANN-02',
-      kategori: 'agenda',
-      judul: 'Kerja Bakti Bersama Kos',
-      konten: 'Pukul 07.30 WIB • Halaman & Dapur Bersama',
-      tanggal: '18 Oktober 2026',
-    },
-  ],
-};
+import { getSupabase } from './supabase';
 
 /**
  * Mengambil data ringkasan dashboard penghuni.
- * Menerapkan pola async/await & Promise delay untuk demonstrasi loading state yang realistis.
+ * Mengambil data aktual tanpa data contoh bawaan.
  */
-export async function getDashboardData(simulateDelayMs: number = 800): Promise<DashboardData> {
-  try {
-    // 1. Coba request ke backend REST API nyata terlebih dahulu
-    // (Akan aktif begitu API_BASE_URL mengarah ke server backend Anda)
-    const result = await apiRequest<{ data: DashboardData }>('/dashboard/penghuni', {
-      timeoutMs: 3000,
-    });
-    return result.data;
-  } catch {
-    // 2. Jika backend offline / belum siap, gunakan simulasi Promise & fallback mock data
-    // Ini memastikan UI tidak freeze, loading state dapat teruji, dan aplikasi tetap berjalan stabil.
-    if (simulateDelayMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, simulateDelayMs));
-    }
-    return MOCK_DASHBOARD_DATA;
-  }
+export async function getDashboardData(): Promise<DashboardData> {
+  const supabase = getSupabase();
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Silakan masuk untuk melihat data dashboard.');
+
+  const [profileResult, invoiceResult, announcementResult] = await Promise.all([
+    supabase.from('users').select('id, full_name, room, boarding_house_name').eq('id', authData.user.id).single(),
+    supabase.from('invoices').select('id, period, total, due_date, status, description').eq('resident_id', authData.user.id).order('due_date', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('announcements').select('id, category, title, content, published_at, manager_note').order('published_at', { ascending: false }).limit(10),
+  ]);
+
+  if (profileResult.error) throw profileResult.error;
+  if (invoiceResult.error) throw invoiceResult.error;
+  if (announcementResult.error) throw announcementResult.error;
+  if (!profileResult.data) throw new Error('Profil akun belum tersedia di tabel profiles.');
+
+  const invoice = invoiceResult.data;
+  const dueDate = invoice?.due_date ? new Date(invoice.due_date) : null;
+  const mappedStatus = invoice?.status === 'paid' ? 'lunas' : invoice?.status === 'pending' ? 'menunggu_verifikasi' : 'belum_bayar';
+
+  return {
+    penghuni: {
+      id: profileResult.data.id,
+      nama: profileResult.data.full_name,
+      kamar: profileResult.data.room ?? '-',
+      namaKos: profileResult.data.boarding_house_name ?? '-',
+    },
+    tagihanTerkini: {
+      id: invoice?.id ?? '-',
+      periode: invoice?.period ?? '-',
+      total: invoice?.total ?? 0,
+      jatuhTempo: dueDate ? dueDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-',
+      sisaHari: dueDate ? Math.max(0, Math.ceil((dueDate.getTime() - Date.now()) / 86_400_000)) : 0,
+      status: mappedStatus,
+      keterangan: invoice?.description ?? '-',
+    },
+    pengumuman: (announcementResult.data ?? []).map((announcement) => ({
+      id: announcement.id,
+      kategori: announcement.category,
+      judul: announcement.title,
+      konten: announcement.content,
+      tanggal: new Date(announcement.published_at).toLocaleDateString('id-ID'),
+      catatanPengelola: announcement.manager_note ?? undefined,
+    })),
+  };
 }
 
-/**
- * Contoh fungsi Asynchronous untuk mengirimkan data pembayaran (HTTP POST)
- */
 export async function submitPaymentConfirmation(invoiceId: string, paymentMethod: string) {
-  try {
-    return await apiRequest('/payments/confirm', {
-      method: 'POST',
-      body: JSON.stringify({
-        invoiceId,
-        paymentMethod,
-        timestamp: new Date().toISOString(),
-      }),
-    });
-  } catch {
-    // Simulasi respons sukses jika server belum siap
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    return {
-      success: true,
-      message: `Konfirmasi pembayaran tagihan ${invoiceId} berhasil dikirim via ${paymentMethod}`,
-    };
-  }
+  const supabase = getSupabase();
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error('Silakan masuk sebelum mengirim konfirmasi pembayaran.');
+
+  const { error } = await supabase.from('payment_confirmations').insert({
+    invoice_id: invoiceId,
+    resident_id: authData.user.id,
+    payment_method: paymentMethod,
+  });
+  if (error) throw error;
+  return { success: true, message: 'Konfirmasi pembayaran berhasil dikirim.' };
 }
 

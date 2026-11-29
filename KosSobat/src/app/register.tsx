@@ -8,12 +8,12 @@ import {
   StyleSheet,
   StatusBar,
   Platform,
-  Alert,
   KeyboardAvoidingView,
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import { registerApi } from '../services/supabaseAuth';
 import {
   ArrowLeft,
   UserPlus,
@@ -24,9 +24,6 @@ import {
   Mail,
   Smartphone,
   GraduationCap,
-  KeyRound,
-  QrCode,
-  CheckCircle2,
   Lock,
   Eye,
   EyeOff,
@@ -57,90 +54,101 @@ export default function RegisterScreen() {
   // ==========================================
   // STATE REGISTER PENGHUNI
   // ==========================================
-  const [namaPenghuni, setNamaPenghuni] = useState('Rifa Fauziah');
-  const [waPenghuni, setWaPenghuni] = useState('081298453210');
-  const [emailPenghuni, setEmailPenghuni] = useState('rifa.fauziah@email.com');
+  const [namaPenghuni, setNamaPenghuni] = useState('');
+  const [waPenghuni, setWaPenghuni] = useState('');
+  const [emailPenghuni, setEmailPenghuni] = useState('');
   const [statusAktivitas, setStatusAktivitas] = useState<StatusAktivitas>('mahasiswa');
   const [instansiJurusan, setInstansiJurusan] = useState('UMM - Desain Grafis');
 
-  const [kodeUndangan, setKodeUndangan] = useState('');
-  const [nomorKamarPenghuni, setNomorKamarPenghuni] = useState('');
-  const [lantaiKamarPenghuni, setLantaiKamarPenghuni] = useState('');
-
-  const [sandiPenghuni, setSandiPenghuni] = useState('KosKuAman2025');
-  const [konfirmasiSandiPenghuni, setKonfirmasiSandiPenghuni] = useState('KosKuAman2025');
+  const [sandiPenghuni, setSandiPenghuni] = useState('');
+  const [konfirmasiSandiPenghuni, setKonfirmasiSandiPenghuni] = useState('');
   const [showSandiPenghuni, setShowSandiPenghuni] = useState(false);
   const [showKonfirmasiPenghuni, setShowKonfirmasiPenghuni] = useState(false);
-  const [agreePenghuni, setAgreePenghuni] = useState(true);
+  const [agreePenghuni, setAgreePenghuni] = useState(false);
 
   // ==========================================
   // STATE REGISTER PEMILIK KOS
   // ==========================================
-  const [namaPemilik, setNamaPemilik] = useState('Pak Hendra Gunawan');
-  const [waPemilik, setWaPemilik] = useState('+62 81234567890');
-  const [emailPemilik, setEmailPemilik] = useState('hendra.kosku@gmail.com');
+  const [namaPemilik, setNamaPemilik] = useState('');
+  const [waPemilik, setWaPemilik] = useState('');
+  const [emailPemilik, setEmailPemilik] = useState('');
 
-  const [namaProperti, setNamaProperti] = useState('Graha Harmoni Living');
+  const [namaProperti, setNamaProperti] = useState('');
   const [tipeKos, setTipeKos] = useState<TipeKos>('campur');
   const [rooms, setRooms] = useState<RoomLocation[]>([]);
   const [newRoomNumber, setNewRoomNumber] = useState('');
   const [newRoomFloor, setNewRoomFloor] = useState('');
   const [alamatProperti, setAlamatProperti] = useState(
-    'Jl. Soekarno Hatta No. 42, Lowokwaru, Kota Malang, Jawa Timur'
+    ''
   );
 
-  const [sandiPemilik, setSandiPemilik] = useState('KosHarmoni2024!');
-  const [pinIoT, setPinIoT] = useState('892011');
+  const [sandiPemilik, setSandiPemilik] = useState('');
+  const [pinIoT, setPinIoT] = useState('');
   const [showSandiPemilik, setShowSandiPemilik] = useState(false);
   const [showPinIoT, setShowPinIoT] = useState(false);
-  const [agreePemilik, setAgreePemilik] = useState(true);
+  const [agreePemilik, setAgreePemilik] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Submit Handler Penghuni
-  const handleRegisterPenghuni = () => {
-    if (!namaPenghuni || !waPenghuni || !emailPenghuni || !sandiPenghuni) {
-      Alert.alert('Peringatan', 'Harap lengkapi semua kolom bertanda bintang (*).');
-      return;
-    }
-    if (!nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim()) {
-      Alert.alert('Peringatan', 'Silakan masukkan nomor kamar dan lantai sesuai informasi dari pemilik kos.');
-      return;
-    }
-    const floor = Number(lantaiKamarPenghuni);
-    if (!Number.isInteger(floor) || floor < 1 || floor > 3) {
-      Alert.alert('Peringatan', 'Nomor lantai harus antara 1 sampai 3.');
+  const handleRegisterPenghuni = async () => {
+    setFormError(null);
+    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !sandiPenghuni) {
+      setFormError('Lengkapi nama, nomor WhatsApp, email, dan kata sandi.');
       return;
     }
     if (sandiPenghuni !== konfirmasiSandiPenghuni) {
-      Alert.alert('Peringatan', 'Konfirmasi kata sandi tidak cocok.');
+      setFormError('Konfirmasi kata sandi tidak cocok.');
+      return;
+    }
+    if (sandiPenghuni.length < 8) {
+      setFormError('Kata sandi minimal 8 karakter.');
       return;
     }
     if (!agreePenghuni) {
-      Alert.alert('Peringatan', 'Anda harus menyetujui syarat & tata tertib kos.');
+      setFormError('Centang persetujuan syarat dan tata tertib sebelum mendaftar.');
       return;
     }
 
-    Alert.alert(
-      'Pendaftaran Penghuni Berhasil!',
-      `Selamat! Akun Anda terhubung dengan Kamar ${nomorKamarPenghuni.trim()}, Lantai ${floor} di Kost Harmony Living. Silakan masuk.`,
-      [{ text: 'Masuk Sekarang', onPress: () => router.push('/') }]
-    );
+    setIsSubmitting(true);
+    try {
+      const result = await registerApi({
+        email: emailPenghuni,
+        password: sandiPenghuni,
+        phone: waPenghuni,
+        name: namaPenghuni,
+        role: 'penghuni',
+        activityStatus: statusAktivitas,
+        institution: instansiJurusan,
+      });
+      if (result.hasSession) {
+        router.replace('/home');
+      } else {
+        router.replace({ pathname: '/', params: { role: 'penghuni', registered: '1' } });
+      }
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Pendaftaran gagal. Periksa koneksi dan konfigurasi Supabase.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleAddRoom = () => {
+    setFormError(null);
     const number = newRoomNumber.trim();
     const floor = newRoomFloor.trim();
     const parsedFloor = Number(floor);
 
     if (!number || !floor) {
-      Alert.alert('Peringatan', 'Masukkan nomor kamar dan lantainya terlebih dahulu.');
+      setFormError('Masukkan nomor kamar dan lantainya terlebih dahulu.');
       return;
     }
     if (!Number.isInteger(parsedFloor) || parsedFloor < 1 || parsedFloor > 3) {
-      Alert.alert('Peringatan', 'Nomor lantai harus antara 1 sampai 3.');
+      setFormError('Nomor lantai harus antara 1 sampai 3.');
       return;
     }
     if (rooms.some((room) => room.number.toLowerCase() === number.toLowerCase())) {
-      Alert.alert('Peringatan', 'Nomor kamar tersebut sudah ditambahkan.');
+      setFormError('Nomor kamar tersebut sudah ditambahkan.');
       return;
     }
 
@@ -150,29 +158,52 @@ export default function RegisterScreen() {
   };
 
   // Submit Handler Pemilik
-  const handleRegisterPemilik = () => {
-    if (!namaPemilik || !waPemilik || !emailPemilik || !namaProperti || !sandiPemilik || !pinIoT) {
-      Alert.alert('Peringatan', 'Harap lengkapi semua data pemilik dan unit properti.');
+  const handleRegisterPemilik = async () => {
+    setFormError(null);
+    if (!namaPemilik.trim() || !waPemilik.trim() || !emailPemilik.trim() || !namaProperti.trim() || !alamatProperti.trim() || !sandiPemilik || !pinIoT) {
+      setFormError('Lengkapi semua data pemilik dan properti.');
       return;
     }
     if (rooms.length === 0) {
-      Alert.alert('Peringatan', 'Tambahkan minimal satu nomor kamar beserta lantainya.');
+      setFormError('Tambahkan minimal satu kamar sebelum mendaftarkan properti.');
       return;
     }
-    if (pinIoT.length !== 6) {
-      Alert.alert('Peringatan', 'PIN Otorisasi IoT & Kas harus 6 digit.');
+    if (!/^\d{6}$/.test(pinIoT)) {
+      setFormError('PIN Otorisasi IoT & Kas harus terdiri dari 6 angka.');
       return;
     }
     if (!agreePemilik) {
-      Alert.alert('Peringatan', 'Anda harus menyetujui ketentuan manajemen properti.');
+      setFormError('Centang persetujuan ketentuan manajemen properti sebelum mendaftar.');
+      return;
+    }
+    if (sandiPemilik.length < 8) {
+      setFormError('Kata sandi minimal 8 karakter.');
       return;
     }
 
-    Alert.alert(
-      'Properti Berhasil Didaftarkan!',
-      `Properti ${namaProperti} (${rooms.length} Unit) berhasil dibuat dalam sistem KosSobat. Silakan masuk ke Portal Pengelola.`,
-      [{ text: 'Masuk Portal', onPress: () => router.push('/') }]
-    );
+    setIsSubmitting(true);
+    try {
+      const result = await registerApi({
+        email: emailPemilik,
+        password: sandiPemilik,
+        phone: waPemilik,
+        name: namaPemilik,
+        role: 'pemilik',
+        boardingHouseName: namaProperti,
+        propertyAddress: alamatProperti,
+        propertyType: tipeKos,
+        rooms,
+      });
+      if (result.hasSession) {
+        router.replace('/owner-home');
+      } else {
+        router.replace({ pathname: '/', params: { role: 'pemilik', registered: '1' } });
+      }
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Pendaftaran gagal. Periksa koneksi dan konfigurasi Supabase.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -414,101 +445,6 @@ export default function RegisterScreen() {
                 </View>
               </View>
 
-              {/* Card 2: Pilih Unit Kos */}
-              <View style={styles.cardSection}>
-                <View style={styles.sectionHeaderBetween}>
-                  <View style={styles.sectionHeaderRow}>
-                    <Building2 size={19} color="#2563EB" />
-                    <Text style={styles.sectionTitle}>Pilih Unit Kos</Text>
-                  </View>
-                  <View style={styles.verifiedBadge}>
-                    <Text style={styles.verifiedBadgeText}>Terverifikasi</Text>
-                  </View>
-                </View>
-
-                {/* Kode Undangan */}
-                <View style={styles.inputGroup}>
-                  <View style={styles.labelBetweenRow}>
-                    <Text style={styles.inputLabel}>
-                      Kode Undangan Kos <Text style={styles.requiredStar}>*</Text>
-                    </Text>
-                    <TouchableOpacity style={styles.scanQrRow} activeOpacity={0.7}>
-                      <QrCode size={14} color="#2563EB" />
-                      <Text style={styles.scanQrText}>Scan QR</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.kodeInputWrap}>
-                    <KeyRound size={18} color="#2563EB" />
-                    <TextInput
-                      style={styles.kodeTextInput}
-                      value={kodeUndangan}
-                      onChangeText={setKodeUndangan}
-                      placeholder="Contoh: HARM-A12"
-                      placeholderTextColor="#94A3B8"
-                      autoCapitalize="characters"
-                    />
-                    <View style={styles.foundBadge}>
-                      <CheckCircle2 size={14} color="#16A34A" />
-                      <Text style={styles.foundBadgeText}>Ditemukan</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Info Properti */}
-                <View style={styles.propertyInfoCard}>
-                  <View style={styles.propertyIconBox}>
-                    <Building2 size={24} color="#2563EB" />
-                  </View>
-                  <View style={styles.propertyTextBox}>
-                    <Text style={styles.propertyTitle}>Kost Harmony Living</Text>
-                    <Text style={styles.propertyAddress}>
-                      Jl. Sumbersari No. 12, Lowokwaru, Malang
-                    </Text>
-                    <View style={styles.pengelolaRow}>
-                      <View style={styles.blueDot} />
-                      <Text style={styles.pengelolaText}>Pengelola: Bapak Hendra</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Pilihan Nomor Kamar Tersedia */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Nomor Kamar dan Lantai <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <Text style={styles.kamarSubLabel}>
-                    Masukkan nomor kamar dan lantai yang sudah dikonfirmasi oleh pemilik kos.
-                  </Text>
-
-                  <View style={styles.roomInputRow}>
-                    <View style={[styles.inputWrap, styles.roomInputField]}>
-                      <Building2 size={17} color="#94A3B8" style={styles.inputIcon} />
-                      <TextInput
-                        style={styles.textInput}
-                        placeholder="Nomor kamar"
-                        placeholderTextColor="#94A3B8"
-                        value={nomorKamarPenghuni}
-                        onChangeText={setNomorKamarPenghuni}
-                        autoCapitalize="characters"
-                      />
-                    </View>
-                    <View style={[styles.inputWrap, styles.roomFloorInput]}>
-                      <MapPin size={17} color="#94A3B8" style={styles.inputIcon} />
-                      <TextInput
-                        style={styles.textInput}
-                        placeholder="Lantai"
-                        placeholderTextColor="#94A3B8"
-                        value={lantaiKamarPenghuni}
-                        onChangeText={setLantaiKamarPenghuni}
-                        keyboardType="number-pad"
-                        maxLength={1}
-                      />
-                    </View>
-                  </View>
-                </View>
-              </View>
-
               {/* Card 3: Keamanan Akun */}
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
@@ -593,13 +529,15 @@ export default function RegisterScreen() {
                 </TouchableOpacity>
               </View>
 
+              {formError && <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text>}
               {/* Tombol Aksi Penghuni */}
               <TouchableOpacity
-                style={styles.primaryBtn}
+                style={[styles.primaryBtn, isSubmitting && { opacity: 0.6 }]}
                 onPress={handleRegisterPenghuni}
+                disabled={isSubmitting}
                 activeOpacity={0.85}>
                 <Text style={styles.primaryBtnText}>
-                  Daftar & Hubungkan ke Kamar ➔
+                  {isSubmitting ? 'Mendaftarkan akun...' : 'Daftar ➔'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -991,13 +929,15 @@ export default function RegisterScreen() {
                 </Text>
               </TouchableOpacity>
 
+              {formError && <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text>}
               {/* Tombol Aksi Pemilik */}
               <TouchableOpacity
-                style={styles.primaryBtn}
+                style={[styles.primaryBtn, isSubmitting && { opacity: 0.6 }]}
                 onPress={handleRegisterPemilik}
+                disabled={isSubmitting}
                 activeOpacity={0.85}>
                 <Text style={styles.primaryBtnText}>
-                  Lanjutkan & Siapkan Kamar Kos ➔
+                  {isSubmitting ? 'Mendaftarkan akun...' : 'Lanjutkan & Siapkan Kamar Kos ➔'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1610,6 +1550,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  formError: {
+    color: '#B91C1C',
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 13,
+    lineHeight: 19,
   },
 
   // Footer

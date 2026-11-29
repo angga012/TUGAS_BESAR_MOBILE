@@ -20,7 +20,6 @@ import {
 } from 'lucide-react-native';
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -30,10 +29,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LifecycleCard } from '../components/LifecycleCard';
-import { LocationCard } from '../components/LocationCard';
-import { SensorCard } from '../components/SensorCard';
-import { TelephonyNotificationCard } from '../components/TelephonyNotificationCard';
 import { useKostDashboard } from '../hooks/useKostDashboard';
 
 export default function BerandaPenghuniScreen() {
@@ -108,7 +103,7 @@ export default function BerandaPenghuniScreen() {
               </View>
 
               <Text style={styles.greetingTitle}>
-                Selamat datang, {data?.penghuni.nama ?? 'Marshell'}!
+                Selamat datang{data?.penghuni.nama ? `, ${data.penghuni.nama}` : ''}!
               </Text>
               <View style={styles.roomPill}>
                 <DoorOpen size={14} color="#BFDBFE" />
@@ -306,21 +301,6 @@ export default function BerandaPenghuniScreen() {
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
             </View>
-            <View style={{ height: 90 }} />
-
-            {/* Technical Cards: LBS, Sensor, Telephony, Lifecycle — Ditempatkan di akhir konten */}
-            {/* Location-Based Services (LBS): Presensi & GPS */}
-            <LocationCard />
-
-            {/* Device Sensors: Akselerometer & Shake to Emergency */}
-            <SensorCard />
-
-            {/* Telephony & Notifications: Hotline Pengelola & Pengingat Sewa */}
-            <TelephonyNotificationCard />
-
-            {/* Component & App Lifecycle: Memory Management & State */}
-            <LifecycleCard />
-
           </>
         )}
 

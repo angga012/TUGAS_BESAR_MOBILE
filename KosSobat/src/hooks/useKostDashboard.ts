@@ -27,7 +27,7 @@ export function useKostDashboard() {
 
     try {
       // Pemanggilan async/await
-      const dashboardData = await getDashboardData(isRefreshAction ? 600 : 900);
+      const dashboardData = await getDashboardData();
       setData(dashboardData);
     } catch (err: any) {
       setError(err?.message || 'Gagal memuat data dari server');
