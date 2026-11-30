@@ -2,6 +2,34 @@
 alter table public.announcements
   add column if not exists property_id uuid references public.properties(id) on delete cascade;
 
+-- Hubungkan akun penghuni lama ke kos berdasarkan nama yang cocok dan unik.
+with matched as (
+  select u.id, min(p.id::text)::uuid as property_id
+  from public.users u
+  join public.properties p on lower(trim(p.name)) = lower(trim(u.boarding_house_name))
+  where u.role = 'penghuni' and u.property_id is null
+  group by u.id
+  having count(p.id) = 1
+)
+update public.users u
+set property_id = matched.property_id
+from matched
+where u.id = matched.id;
+
+update public.profiles p
+set property_id = u.property_id
+from public.users u
+where p.id = u.id
+  and p.property_id is null
+  and u.property_id is not null;
+
+update public.resident_details rd
+set property_id = u.property_id
+from public.users u
+where rd.id = u.id
+  and rd.property_id is distinct from u.property_id
+  and u.role = 'penghuni'
+  and u.property_id is not null;
 create table if not exists public.maintenance_reports (
   id uuid primary key default gen_random_uuid(),
   resident_id uuid not null references auth.users(id) on delete cascade,

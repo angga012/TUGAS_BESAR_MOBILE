@@ -7,7 +7,18 @@ import { getSupabase } from '../services/supabase';
 
 type Role = 'penghuni' | 'pemilik';
 type ReportStatus = 'baru' | 'diproses' | 'selesai';
-type Report = { id: string; resident_id: string; title: string; description: string; status: ReportStatus; created_at: string };
+type Report = { id: string; resident_id: string; property_id: string; title: string; description: string; status: ReportStatus; created_at: string };
+
+type SupabaseErrorLike = { code?: string; message?: string; status?: number };
+
+function reportErrorMessage(error: unknown) {
+  const details = (error ?? {}) as SupabaseErrorLike;
+  const message = details.message ?? (error instanceof Error ? error.message : '');
+  if (details.code === 'PGRST205' || details.status === 404 || /maintenance_reports.*(schema cache|not found)|could not find.*maintenance_reports/i.test(message)) {
+    return 'Tabel laporan belum tersedia di Supabase. Jalankan file supabase/migrations/20261130_owner_resident_features.sql melalui SQL Editor Supabase, lalu muat ulang.';
+  }
+  return message || 'Laporan gagal dimuat.';
+}
 
 export function ReportsWorkspace({ role }: { role: Role }) {
   const [reports, setReports] = useState<Report[]>([]);
@@ -26,10 +37,25 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!auth.user) throw new Error('Silakan masuk kembali untuk melihat laporan.');
-      const query = supabase.from('maintenance_reports').select('id, resident_id, title, description, status, created_at').order('created_at', { ascending: false });
-      const { data, error: queryError } = role === 'pemilik'
-        ? await query
-        : await query.eq('resident_id', auth.user.id);
+      let propertyId: string | null = null;
+      if (role === 'pemilik') {
+        const { data: property, error: propertyError } = await supabase
+          .from('properties')
+          .select('id')
+          .eq('owner_id', auth.user.id)
+          .maybeSingle();
+        if (propertyError) throw propertyError;
+        if (!property) throw new Error('Akun pemilik belum terhubung dengan data properti kos.');
+        propertyId = property.id;
+      }
+
+      let query = supabase.from('maintenance_reports')
+        .select('id, resident_id, property_id, title, description, status, created_at')
+        .order('created_at', { ascending: false });
+      query = role === 'pemilik'
+        ? query.eq('property_id', propertyId!)
+        : query.eq('resident_id', auth.user.id);
+      const { data, error: queryError } = await query;
       if (queryError) throw queryError;
       const rows = (data ?? []) as Report[];
       setReports(rows);
@@ -42,7 +68,8 @@ export function ReportsWorkspace({ role }: { role: Role }) {
         setResidentNames({});
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Laporan gagal dimuat.');
+      setReports([]);
+      setError(reportErrorMessage(loadError));
     } finally {
       setLoading(false);
     }
@@ -78,7 +105,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       await load();
       Alert.alert('Laporan terkirim', 'Pemilik kos dapat melihat laporan ini sekarang.');
     } catch (submitError) {
-      Alert.alert('Gagal mengirim laporan', submitError instanceof Error ? submitError.message : 'Silakan coba lagi.');
+      Alert.alert('Gagal mengirim laporan', reportErrorMessage(submitError));
     } finally {
       setBusy(false);
     }
@@ -117,9 +144,9 @@ export function ReportsWorkspace({ role }: { role: Role }) {
           {busy ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={16} color="#FFFFFF" /><Text style={styles.submitText}>Kirim laporan</Text></>}
         </TouchableOpacity>
       </View> : null}
-      <Text style={styles.sectionTitle}>{role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'} ({reports.length})</Text>
+      <Text style={styles.sectionTitle}>{role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'}{error ? '' : ' (' + reports.length + ')'}</Text>
       {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada laporan</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : reports.map((report) => <View style={styles.card} key={report.id}>
-        <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' · ' : ''}{new Date(report.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
+        <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' | ' : ''}{new Date(report.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
         <Text style={styles.description}>{report.description}</Text>
         <View style={styles.statusRow}><Clock3 size={15} color={report.status === 'selesai' ? '#15803D' : '#B45309'} /><Text style={[styles.status, report.status === 'selesai' && styles.done]}>{statusText(report.status)}</Text></View>
         {role === 'pemilik' && report.status !== 'selesai' ? <TouchableOpacity style={styles.statusButton} onPress={() => changeStatus(report)} disabled={busy}><CheckCircle2 size={16} color="#FFFFFF" /><Text style={styles.submitText}>{report.status === 'baru' ? 'Tandai diproses' : 'Tandai selesai'}</Text></TouchableOpacity> : null}
