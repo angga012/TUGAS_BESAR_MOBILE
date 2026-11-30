@@ -42,4 +42,36 @@ describe('owner registration API', () => {
       }) },
     }));
   });
+
+  it('includes required resident address and room assignment in signup metadata', async () => {
+    const signUp = jest.fn().mockResolvedValue({
+      data: { user: { id: 'resident-1' }, session: null },
+      error: null,
+    });
+    mockGetSupabase.mockReturnValue({ auth: { signUp } } as unknown as ReturnType<typeof getSupabase>);
+
+    await registerApi({
+      email: 'resident@example.com',
+      password: 'secure-password',
+      phone: '+62 812-3456-7890',
+      name: 'Dina Penghuni',
+      originAddress: 'Jl. Mawar 10, Kota Malang',
+      role: 'penghuni',
+      activityStatus: 'mahasiswa',
+      institution: 'Universitas Malang - DKV',
+      boardingHouseName: 'Kos Melati',
+      room: '4',
+      floor: '2',
+    });
+
+    expect(signUp).toHaveBeenCalledWith(expect.objectContaining({
+      options: { data: expect.objectContaining({
+        role: 'penghuni',
+        origin_address: 'Jl. Mawar 10, Kota Malang',
+        boarding_house_name: 'Kos Melati',
+        room: '4',
+        floor: '2',
+      }) },
+    }));
+  });
 });

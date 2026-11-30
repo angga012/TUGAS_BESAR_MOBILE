@@ -5,6 +5,7 @@ export async function registerApi(payload: {
   password: string;
   phone: string;
   name: string;
+  originAddress?: string;
   role: 'penghuni' | 'pemilik';
   activityStatus?: 'mahasiswa' | 'karyawan';
   institution?: string;
@@ -25,6 +26,7 @@ export async function registerApi(payload: {
         name: payload.name.trim(),
         phone: payload.phone.trim(),
         role: payload.role,
+        origin_address: payload.originAddress?.trim() || null,
         activity_status: payload.activityStatus || null,
         institution: payload.institution?.trim() || null,
         room: payload.room?.trim() || null,

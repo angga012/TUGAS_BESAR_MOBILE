@@ -79,6 +79,57 @@ from public.profiles p
 join auth.users a on a.id = p.id
 on conflict (id) do nothing;
 
+create table if not exists public.resident_details (
+  id uuid primary key references auth.users(id) on delete cascade,
+  property_id uuid not null references public.properties(id) on delete cascade,
+  full_name text not null,
+  email text,
+  phone text,
+  origin_address text,
+  room text,
+  floor text,
+  activity_status text,
+  institution text,
+  created_at timestamptz not null default now()
+);
+create index if not exists resident_details_property_room_idx
+  on public.resident_details (property_id, room);
+
+-- Hubungkan akun penghuni lama ke properti dengan nama kos yang cocok unik.
+with matched as (
+  select u.id, min(p.id::text)::uuid as property_id
+  from public.users u
+  join public.properties p on lower(trim(p.name)) = lower(trim(u.boarding_house_name))
+  where u.role = 'penghuni'
+  group by u.id
+  having count(p.id) = 1
+)
+update public.users u set property_id = matched.property_id
+from matched where u.id = matched.id and u.property_id is null;
+
+with matched as (
+  select u.id, min(p.id::text)::uuid as property_id
+  from public.users u
+  join public.properties p on lower(trim(p.name)) = lower(trim(u.boarding_house_name))
+  where u.role = 'penghuni'
+  group by u.id
+  having count(p.id) = 1
+)
+update public.profiles p set property_id = matched.property_id
+from matched where p.id = matched.id and p.property_id is null;
+
+insert into public.resident_details (
+  id, property_id, full_name, email, phone, origin_address, room, floor,
+  activity_status, institution, created_at
+)
+select u.id, u.property_id, u.full_name, a.email, u.phone,
+  a.raw_user_meta_data ->> 'origin_address', u.room, u.floor,
+  u.activity_status, u.institution, u.created_at
+from public.users u
+join auth.users a on a.id = u.id
+where u.role = 'penghuni' and u.property_id is not null
+on conflict (id) do nothing;
+
 create table if not exists public.invoices (
   id uuid primary key default gen_random_uuid(),
   resident_id uuid not null references public.profiles(id) on delete cascade,
@@ -110,12 +161,17 @@ create table if not exists public.payment_confirmations (
 alter table public.profiles enable row level security;
 alter table public.invoices enable row level security;
 alter table public.announcements enable row level security;
+grant select on public.announcements to authenticated;
+grant insert on public.announcements to authenticated;
 alter table public.payment_confirmations enable row level security;
 alter table public.properties enable row level security;
 alter table public.property_rooms enable row level security;
 alter table public.users enable row level security;
+alter table public.resident_details enable row level security;
 revoke all on public.users from anon, authenticated;
 grant select (id, full_name, role, room, boarding_house_name, property_id) on public.users to authenticated;
+revoke all on public.resident_details from anon, authenticated;
+grant select on public.resident_details to authenticated;
 
 create table if not exists public.chat_messages (
   id uuid primary key default gen_random_uuid(),
@@ -158,6 +214,9 @@ as $$
 declare
   new_property_id uuid;
   room_data jsonb;
+  property_match_count integer;
+  property_room_count integer;
+  property_floor_count integer;
 begin
   if new.raw_user_meta_data ->> 'role' = 'pemilik' then
     insert into public.properties (owner_id, name, address, type, room_count, floor_count)
@@ -177,6 +236,43 @@ begin
       insert into public.property_rooms (property_id, number, floor)
       values (new_property_id, room_data ->> 'number', room_data ->> 'floor');
     end loop;
+  elsif new.raw_user_meta_data ->> 'role' = 'penghuni' then
+    if trim(coalesce(new.raw_user_meta_data ->> 'origin_address', '')) = '' then
+      raise exception 'Alamat asal wajib diisi.';
+    end if;
+    if coalesce(new.raw_user_meta_data ->> 'activity_status', '') not in ('mahasiswa', 'karyawan')
+      or trim(coalesce(new.raw_user_meta_data ->> 'institution', '')) = '' then
+      raise exception 'Status dan kampus atau tempat kerja wajib diisi.';
+    end if;
+
+    select count(*), (array_agg(id))[1]
+    into property_match_count, new_property_id
+    from public.properties
+    where lower(trim(name)) = lower(trim(coalesce(new.raw_user_meta_data ->> 'boarding_house_name', '')));
+
+    if property_match_count = 0 then
+      raise exception 'Nama kos tidak ditemukan. Gunakan nama kos yang sudah didaftarkan pemilik.';
+    elsif property_match_count > 1 then
+      raise exception 'Nama kos digunakan lebih dari satu properti. Hubungi pemilik untuk memastikan nama kos.';
+    end if;
+
+    if coalesce(new.raw_user_meta_data ->> 'room', '') !~ '^[0-9]+$'
+      or coalesce(new.raw_user_meta_data ->> 'floor', '') !~ '^[0-9]+$' then
+      raise exception 'Nomor kamar dan lantai harus berupa angka.';
+    end if;
+
+    select room_count, floor_count
+    into property_room_count, property_floor_count
+    from public.properties where id = new_property_id;
+
+    if (new.raw_user_meta_data ->> 'room')::integer < 1
+      or (new.raw_user_meta_data ->> 'room')::integer > property_room_count then
+      raise exception 'Nomor kamar harus berada dalam rentang jumlah kamar yang didaftarkan pemilik.';
+    end if;
+    if (new.raw_user_meta_data ->> 'floor')::integer < 1
+      or (new.raw_user_meta_data ->> 'floor')::integer > property_floor_count then
+      raise exception 'Nomor lantai harus berada dalam rentang lantai yang didaftarkan pemilik.';
+    end if;
   end if;
 
   insert into public.profiles (id, role, name, phone, room, floor, boarding_house_name)
@@ -211,6 +307,34 @@ begin
     new_property_id
   )
   on conflict (id) do nothing;
+
+  if new.raw_user_meta_data ->> 'role' = 'penghuni' then
+    insert into public.resident_details (
+      id, property_id, full_name, email, phone, origin_address, room, floor,
+      activity_status, institution
+    ) values (
+      new.id,
+      new_property_id,
+      coalesce(new.raw_user_meta_data ->> 'name', split_part(new.email, '@', 1)),
+      new.email,
+      new.raw_user_meta_data ->> 'phone',
+      new.raw_user_meta_data ->> 'origin_address',
+      new.raw_user_meta_data ->> 'room',
+      new.raw_user_meta_data ->> 'floor',
+      new.raw_user_meta_data ->> 'activity_status',
+      new.raw_user_meta_data ->> 'institution'
+    )
+    on conflict (id) do update set
+      property_id = excluded.property_id,
+      full_name = excluded.full_name,
+      email = excluded.email,
+      phone = excluded.phone,
+      origin_address = excluded.origin_address,
+      room = excluded.room,
+      floor = excluded.floor,
+      activity_status = excluded.activity_status,
+      institution = excluded.institution;
+  end if;
   return new;
 end;
 $$;
@@ -226,6 +350,20 @@ create policy "Users can read their own profile"
 drop policy if exists "Users can read their own user data" on public.users;
 create policy "Users can read their own user data"
   on public.users for select to authenticated using ((select auth.uid()) is not null);
+drop policy if exists "Residents can read their own private details" on public.resident_details;
+create policy "Residents can read their own private details"
+  on public.resident_details for select to authenticated
+  using (id = (select auth.uid()));
+drop policy if exists "Owners can read residents in their property" on public.resident_details;
+create policy "Owners can read residents in their property"
+  on public.resident_details for select to authenticated
+  using (
+    exists (
+      select 1 from public.properties
+      where properties.id = resident_details.property_id
+        and properties.owner_id = (select auth.uid())
+    )
+  );
 drop policy if exists "Authenticated users can read chat messages" on public.chat_messages;
 create policy "Authenticated users can read chat messages"
   on public.chat_messages for select to authenticated
@@ -259,6 +397,15 @@ create policy "Residents can read their own invoices"
 drop policy if exists "Authenticated users can read announcements" on public.announcements;
 create policy "Authenticated users can read announcements"
   on public.announcements for select to authenticated using (true);
+drop policy if exists "Owners can publish announcements" on public.announcements;
+create policy "Owners can publish announcements"
+  on public.announcements for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.users
+      where users.id = (select auth.uid()) and users.role = 'pemilik'
+    )
+  );
 drop policy if exists "Owners can read their own properties" on public.properties;
 create policy "Owners can read their own properties"
   on public.properties for select to authenticated using (owner_id = (select auth.uid()));

@@ -313,7 +313,7 @@ export default function BerandaPenghuniScreen() {
         {/* Tab Beranda */}
         <TouchableOpacity style={styles.navItem} activeOpacity={0.8}>
           <Home size={21} color="#2563EB" />
-          <Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
+          <Text style={[styles.navLabel, styles.navLabelActive]}>Home</Text>
         </TouchableOpacity>
 
         {/* Tab Chat */}

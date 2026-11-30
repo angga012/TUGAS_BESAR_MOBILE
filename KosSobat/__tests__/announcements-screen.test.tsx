@@ -10,7 +10,10 @@ const mockGetSupabase = getSupabase as jest.MockedFunction<typeof getSupabase>;
 function setAnnouncementResult(result: { data: unknown; error: Error | null }) {
   const order = jest.fn().mockResolvedValue(result);
   const select = jest.fn(() => ({ order }));
-  mockGetSupabase.mockReturnValue({ from: jest.fn(() => ({ select })) } as unknown as ReturnType<typeof getSupabase>);
+  mockGetSupabase.mockReturnValue({
+    auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null }, error: null }) },
+    from: jest.fn(() => ({ select })),
+  } as unknown as ReturnType<typeof getSupabase>);
   return { select, order };
 }
 
@@ -22,7 +25,10 @@ describe('AnnouncementsScreen UI and async loading', () => {
     const pending = new Promise<{ data: unknown[]; error: null }>((resolve) => { resolveRequest = resolve; });
     const order = jest.fn(() => pending);
     const select = jest.fn(() => ({ order }));
-    mockGetSupabase.mockReturnValue({ from: jest.fn(() => ({ select })) } as unknown as ReturnType<typeof getSupabase>);
+    mockGetSupabase.mockReturnValue({
+      auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null }, error: null }) },
+      from: jest.fn(() => ({ select })),
+    } as unknown as ReturnType<typeof getSupabase>);
 
     const view = await render(<AnnouncementsScreen />);
     expect(view.getByText(/Memuat pengumuman/)).toBeTruthy();
@@ -50,6 +56,7 @@ describe('AnnouncementsScreen UI and async loading', () => {
     const firstOrder = jest.fn().mockResolvedValue({ data: null, error: new Error('Network unavailable') });
     const retryOrder = jest.fn().mockResolvedValue({ data: [], error: null });
     mockGetSupabase.mockReturnValue({
+      auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null }, error: null }) },
       from: jest.fn()
         .mockReturnValueOnce({ select: jest.fn(() => ({ order: firstOrder })) })
         .mockReturnValueOnce({ select: jest.fn(() => ({ order: retryOrder })) }),

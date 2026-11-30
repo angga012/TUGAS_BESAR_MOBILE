@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
-import { Building2, DoorOpen, LogOut, Megaphone, MessageSquare, RefreshCw, User } from 'lucide-react-native';
+import { Bell, Building2, DoorOpen, Home, MessageSquare, RefreshCw, User } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
@@ -32,22 +32,14 @@ export default function OwnerHomeScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  const logout = async () => {
-    try {
-      const { error: signOutError } = await getSupabase().auth.signOut();
-      if (signOutError) throw signOutError;
-      router.replace('/');
-    } catch (signOutError) {
-      Alert.alert('Gagal keluar', signOutError instanceof Error ? signOutError.message : 'Silakan coba lagi.');
-    }
-  };
-
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
     <View style={styles.header}>
       <View style={styles.brand}><Building2 color="#FFFFFF" size={20} /></View>
       <View style={{ flex: 1 }}><Text style={styles.heading}>Beranda Pemilik</Text><Text style={styles.muted}>{ownerName}</Text></View>
-      <TouchableOpacity style={styles.icon} onPress={logout} accessibilityLabel="Keluar"><LogOut size={18} color="#DC2626" /></TouchableOpacity>
+      <TouchableOpacity style={styles.icon} onPress={() => router.push('/announcements')} accessibilityRole="button" accessibilityLabel="Notifikasi">
+        <Bell size={20} color="#0F172A" />
+      </TouchableOpacity>
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       {loading ? <ActivityIndicator size="large" color="#2563EB" /> : error ? <View style={styles.empty}><Text style={styles.title}>Data belum dapat dimuat</Text><Text style={styles.muted}>{error}</Text><TouchableOpacity style={styles.button} onPress={load}><RefreshCw size={15} color="#FFFFFF"/><Text style={styles.buttonText}>Coba lagi</Text></TouchableOpacity></View> : property ? <>
@@ -64,11 +56,19 @@ export default function OwnerHomeScreen() {
       </> : <View style={styles.empty}><Building2 size={28} color="#94A3B8"/><Text style={styles.title}>Properti belum tersedia</Text><Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text></View>}
       <View style={styles.links}>
         <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-rooms')}><DoorOpen size={18} color="#2563EB"/><Text style={styles.linkText}>Data Kamar</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-forum')}><MessageSquare size={18} color="#2563EB"/><Text style={styles.linkText}>Pesan</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/announcements')}><Megaphone size={18} color="#2563EB"/><Text style={styles.linkText}>Pengumuman</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-profile')}><User size={18} color="#2563EB"/><Text style={styles.linkText}>Profil</Text></TouchableOpacity>
       </View>
     </ScrollView>
+    <View style={styles.bottomNav}>
+      <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Home aktif">
+        <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Home</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Chat">
+        <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Chat</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
+        <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
+      </TouchableOpacity>
+    </View>
   </SafeAreaView>;
 }
 
@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
   heading: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
   muted: { fontSize: 12, lineHeight: 18, color: '#64748B' },
   icon: { padding: 10 },
-  content: { padding: 16, gap: 12 },
+  content: { padding: 16, paddingBottom: 24, gap: 12 },
   card: { backgroundColor: '#FFFFFF', padding: 18, borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   title: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
@@ -91,4 +91,8 @@ const styles = StyleSheet.create({
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   link: { width: '48%', minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 9, padding: 14, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0' },
   linkText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  navItem: { minWidth: 64, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
+  navLabelActive: { color: '#2563EB', fontWeight: '800' },
 });

@@ -52,6 +52,7 @@ export default function RegisterScreen() {
   const [namaPenghuni, setNamaPenghuni] = useState('');
   const [waPenghuni, setWaPenghuni] = useState('');
   const [emailPenghuni, setEmailPenghuni] = useState('');
+  const [alamatAsalPenghuni, setAlamatAsalPenghuni] = useState('');
   const [statusAktivitas, setStatusAktivitas] = useState<StatusAktivitas>('mahasiswa');
   const [instansiJurusan, setInstansiJurusan] = useState('');
   const [namaKosPenghuni, setNamaKosPenghuni] = useState('');
@@ -89,8 +90,16 @@ export default function RegisterScreen() {
   // Submit Handler Penghuni
   const handleRegisterPenghuni = async () => {
     setFormError(null);
-    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !sandiPenghuni) {
-      setFormError('Lengkapi nama, nomor WhatsApp, email, dan kata sandi.');
+    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !alamatAsalPenghuni.trim() || !instansiJurusan.trim() || !namaKosPenghuni.trim() || !nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim() || !sandiPenghuni || !konfirmasiSandiPenghuni) {
+      setFormError('Semua data wajib diisi, termasuk alamat asal, nama kos, kamar, dan lantai.');
+      return;
+    }
+    if (!Number.isInteger(Number(nomorKamarPenghuni)) || Number(nomorKamarPenghuni) < 1) {
+      setFormError('Nomor kamar harus berupa angka minimal 1.');
+      return;
+    }
+    if (!Number.isInteger(Number(lantaiKamarPenghuni)) || Number(lantaiKamarPenghuni) < 1) {
+      setFormError('Nomor lantai harus berupa angka minimal 1.');
       return;
     }
     if (sandiPenghuni !== konfirmasiSandiPenghuni) {
@@ -113,6 +122,7 @@ export default function RegisterScreen() {
         password: sandiPenghuni,
         phone: waPenghuni,
         name: namaPenghuni,
+        originAddress: alamatAsalPenghuni,
         role: 'penghuni',
         activityStatus: statusAktivitas,
         institution: instansiJurusan,
@@ -363,6 +373,22 @@ export default function RegisterScreen() {
                   </View>
                 </View>
 
+                {/* Alamat Asal */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Alamat Asal <Text style={styles.requiredStar}>*</Text></Text>
+                  <View style={[styles.inputWrap, { height: 'auto', paddingVertical: 10 }]}>
+                    <MapPin size={18} color="#94A3B8" style={[styles.inputIcon, { marginTop: 2 }]} />
+                    <TextInput
+                      style={[styles.textInput, { minHeight: 48, textAlignVertical: 'top' }]}
+                      placeholder="Alamat domisili asal: jalan, kelurahan, kota/kabupaten"
+                      placeholderTextColor="#94A3B8"
+                      value={alamatAsalPenghuni}
+                      onChangeText={setAlamatAsalPenghuni}
+                      multiline
+                    />
+                  </View>
+                </View>
+
                 {/* Status Aktivitas */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>
@@ -410,7 +436,10 @@ export default function RegisterScreen() {
                     </TouchableOpacity>
                   </View>
 
-                  <View style={[styles.inputWrap, { marginTop: 6 }]}>
+                  <Text style={[styles.inputLabel, { marginTop: 6 }]}>
+                    {statusAktivitas === 'mahasiswa' ? 'Kampus & Jurusan' : 'Perusahaan / Tempat Kerja'} <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
                     <TextInput
                       style={styles.textInput}
@@ -434,10 +463,10 @@ export default function RegisterScreen() {
                   <Text style={styles.sectionTitle}>Informasi Hunian</Text>
                 </View>
                 <Text style={styles.infoHintText}>
-                  Isi jika sudah mengetahui data kos dan kamar. Bagian ini tidak menghubungkan akun ke properti pemilik.
+                  Masukkan nama kos sesuai yang didaftarkan pemilik agar akun Anda terhubung ke data kamar pemilik.
                 </Text>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Nama Kos <Text style={styles.optionalText}>Opsional</Text></Text>
+                  <Text style={styles.inputLabel}>Nama Kos Terdaftar <Text style={styles.requiredStar}>*</Text></Text>
                   <View style={styles.inputWrap}>
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
                     <TextInput
@@ -448,14 +477,15 @@ export default function RegisterScreen() {
                       onChangeText={setNamaKosPenghuni}
                     />
                   </View>
+                  <Text style={styles.helperText}>Nama kos harus sama dengan nama properti pada akun pemilik.</Text>
                 </View>
                 <View style={styles.roomInputRow}>
                   <View style={[styles.inputGroup, styles.roomInputField]}>
-                    <Text style={styles.inputLabel}>Nomor Kamar <Text style={styles.optionalText}>Opsional</Text></Text>
+                    <Text style={styles.inputLabel}>Nomor Kamar <Text style={styles.requiredStar}>*</Text></Text>
                     <View style={styles.inputWrap}>
                       <TextInput
                         style={[styles.textInput, { paddingLeft: 12 }]}
-                        placeholder="Contoh: 12"
+                        placeholder="Contoh: 4"
                         placeholderTextColor="#94A3B8"
                         value={nomorKamarPenghuni}
                         onChangeText={setNomorKamarPenghuni}
@@ -463,7 +493,7 @@ export default function RegisterScreen() {
                     </View>
                   </View>
                   <View style={[styles.inputGroup, styles.roomFloorInput]}>
-                    <Text style={styles.inputLabel}>Lantai <Text style={styles.optionalText}>Opsional</Text></Text>
+                    <Text style={styles.inputLabel}>Lantai <Text style={styles.requiredStar}>*</Text></Text>
                     <View style={styles.inputWrap}>
                       <TextInput
                         style={[styles.textInput, { paddingLeft: 12 }]}

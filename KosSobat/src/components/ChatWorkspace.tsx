@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Send, Users } from 'lucide-react-native';
+import { ArrowLeft, Home, MessageSquare, Send, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -314,6 +314,29 @@ export function ChatWorkspace({ role }: { role: Role }) {
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
+
+      <View style={styles.bottomNav}>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => router.replace(role === 'pemilik' ? '/owner-home' : '/home')}
+          accessibilityRole="button"
+          accessibilityLabel="Home">
+          <Home size={21} color="#64748B" />
+          <Text style={styles.navLabel}>Home</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Chat aktif">
+          <MessageSquare size={21} color="#2563EB" />
+          <Text style={[styles.navLabel, styles.navLabelActive]}>Chat</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => router.replace(role === 'pemilik' ? '/owner-profile' : '/profile')}
+          accessibilityRole="button"
+          accessibilityLabel="Profil">
+          <User size={21} color="#64748B" />
+          <Text style={styles.navLabel}>Profil</Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }
@@ -359,4 +382,8 @@ const styles = StyleSheet.create({
   input: { flex: 1, maxHeight: 110, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 16, color: '#0F172A', fontSize: 14 },
   sendButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },
   disabledButton: { opacity: 0.5 },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  navItem: { minWidth: 64, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  navLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
+  navLabelActive: { color: '#2563EB', fontWeight: '800' },
 });

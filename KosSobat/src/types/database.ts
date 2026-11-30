@@ -51,6 +51,19 @@ export type Database = {
         property_id: string | null;
         created_at: string;
       }, 'id' | 'email' | 'full_name' | 'role'>;
+      resident_details: Table<{
+        id: string;
+        property_id: string;
+        full_name: string;
+        email: string | null;
+        phone: string | null;
+        origin_address: string | null;
+        room: string | null;
+        floor: string | null;
+        activity_status: string | null;
+        institution: string | null;
+        created_at: string;
+      }, 'id' | 'property_id' | 'full_name'>;
       invoices: Table<{
         id: string;
         resident_id: string;

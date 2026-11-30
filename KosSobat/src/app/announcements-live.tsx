@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, RefreshCw } from 'lucide-react-native';
+import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, RefreshCw, Send } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
@@ -16,6 +16,12 @@ type Announcement = {
 
 export default function AnnouncementsScreen() {
   const [items, setItems] = useState<Announcement[]>([]);
+  const [canPublish, setCanPublish] = useState(false);
+  const [category, setCategory] = useState<Announcement['category']>('info');
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +29,17 @@ export default function AnnouncementsScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      const { data, error: queryError } = await getSupabase()
+      const supabase = getSupabase();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (authData.user) {
+        const { data: profile, error: profileError } = await supabase.from('users').select('role').eq('id', authData.user.id).maybeSingle();
+        if (profileError) throw profileError;
+        setCanPublish(profile?.role === 'pemilik');
+      } else {
+        setCanPublish(false);
+      }
+      const { data, error: queryError } = await supabase
         .from('announcements')
         .select('id, category, title, content, published_at, manager_note')
         .order('published_at', { ascending: false });
@@ -38,6 +54,32 @@ export default function AnnouncementsScreen() {
 
   useEffect(() => { loadAnnouncements(); }, [loadAnnouncements]);
 
+  const publishAnnouncement = async () => {
+    const cleanTitle = title.trim();
+    const cleanContent = content.trim();
+    if (!cleanTitle || !cleanContent) {
+      setPublishError('Isi judul dan pesan pengumuman terlebih dahulu.');
+      return;
+    }
+    setIsPublishing(true);
+    setPublishError(null);
+    try {
+      const { error: insertError } = await getSupabase().from('announcements').insert({
+        category,
+        title: cleanTitle,
+        content: cleanContent,
+      });
+      if (insertError) throw insertError;
+      setTitle('');
+      setContent('');
+      await loadAnnouncements();
+    } catch (publishFailure) {
+      setPublishError(publishFailure instanceof Error ? publishFailure.message : 'Pengumuman gagal diterbitkan.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -47,7 +89,7 @@ export default function AnnouncementsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Notifikasi & Pengumuman</Text>
-          <Text style={styles.headerSubtitle}>Informasi yang diterbitkan untuk penghuni</Text>
+          <Text style={styles.headerSubtitle}>Pengumuman yang sama untuk pemilik dan penghuni</Text>
         </View>
         <TouchableOpacity style={styles.iconButton} onPress={loadAnnouncements} accessibilityLabel="Muat ulang">
           <RefreshCw size={18} color="#2563EB" />
@@ -55,6 +97,52 @@ export default function AnnouncementsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {canPublish && (
+          <View style={styles.composerCard}>
+            <Text style={styles.composerTitle}>Buat pengumuman untuk penghuni</Text>
+            <View style={styles.categoryOptions}>
+              {(['info', 'agenda', 'penting'] as const).map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  style={[styles.categoryOption, category === item && styles.categoryOptionActive]}
+                  onPress={() => setCategory(item)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: category === item }}>
+                  <Text style={[styles.categoryOptionText, category === item && styles.categoryOptionTextActive]}>
+                    {item === 'info' ? 'Info' : item === 'agenda' ? 'Agenda' : 'Penting'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={styles.composerInput}
+              placeholder="Judul pengumuman"
+              placeholderTextColor="#94A3B8"
+              value={title}
+              onChangeText={setTitle}
+              maxLength={120}
+            />
+            <TextInput
+              style={[styles.composerInput, styles.messageInput]}
+              placeholder="Tulis informasi untuk penghuni..."
+              placeholderTextColor="#94A3B8"
+              value={content}
+              onChangeText={setContent}
+              multiline
+              maxLength={4000}
+            />
+            {publishError ? <Text accessibilityRole="alert" style={styles.publishError}>{publishError}</Text> : null}
+            <TouchableOpacity
+              style={[styles.publishButton, isPublishing && styles.publishButtonDisabled]}
+              onPress={publishAnnouncement}
+              disabled={isPublishing}
+              accessibilityRole="button"
+              accessibilityLabel="Terbitkan pengumuman">
+              {isPublishing ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Send size={16} color="#FFFFFF" />}
+              <Text style={styles.publishButtonText}>{isPublishing ? 'Menerbitkan...' : 'Terbitkan'}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         {isLoading ? (
           <View style={styles.emptyState}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat pengumuman…</Text></View>
         ) : error ? (
@@ -99,6 +187,19 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   headerSubtitle: { marginTop: 3, fontSize: 11, color: '#64748B' },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
+  composerCard: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 16 },
+  composerTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  categoryOptions: { flexDirection: 'row', gap: 8 },
+  categoryOption: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18, backgroundColor: '#F1F5F9' },
+  categoryOptionActive: { backgroundColor: '#DBEAFE' },
+  categoryOptionText: { color: '#475569', fontSize: 12, fontWeight: '600' },
+  categoryOptionTextActive: { color: '#1D4ED8', fontWeight: '800' },
+  composerInput: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 },
+  messageInput: { minHeight: 84, textAlignVertical: 'top' },
+  publishError: { color: '#B91C1C', fontSize: 12 },
+  publishButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, backgroundColor: '#2563EB' },
+  publishButtonDisabled: { opacity: 0.6 },
+  publishButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   card: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   categoryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },

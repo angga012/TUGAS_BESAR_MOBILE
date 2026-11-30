@@ -337,7 +337,7 @@ export default function ProfileScreen() {
           activeOpacity={0.8}
           onPress={() => router.push('/home')}>
           <Home size={21} color="#64748B" />
-          <Text style={styles.navLabel}>Beranda</Text>
+          <Text style={styles.navLabel}>Home</Text>
         </TouchableOpacity>
 
         <TouchableOpacity

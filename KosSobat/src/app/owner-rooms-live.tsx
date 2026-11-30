@@ -1,17 +1,29 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Building2, DoorOpen, Home, MessageSquare, RefreshCw, User } from 'lucide-react-native';
+import { ArrowLeft, Building2, DoorOpen, Home, Mail, MapPin, MessageSquare, Phone, RefreshCw, User } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
 type Room = { id: string; number: string; floor: string };
+type Resident = {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  origin_address: string | null;
+  room: string | null;
+  floor: string | null;
+  activity_status: string | null;
+  institution: string | null;
+};
 
 export default function OwnerRoomsScreen() {
   const [propertyName, setPropertyName] = useState('');
   const [registeredRoomCount, setRegisteredRoomCount] = useState(0);
   const [floorCount, setFloorCount] = useState(0);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [residents, setResidents] = useState<Resident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,13 +37,19 @@ export default function OwnerRoomsScreen() {
       if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
       const { data: property, error: propertyError } = await supabase.from('properties').select('id, name, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
       if (propertyError) throw propertyError;
-      if (!property) { setPropertyName(''); setRegisteredRoomCount(0); setFloorCount(0); setRooms([]); return; }
+      if (!property) { setPropertyName(''); setRegisteredRoomCount(0); setFloorCount(0); setRooms([]); setResidents([]); return; }
       setPropertyName(property.name);
       setRegisteredRoomCount(property.room_count);
       setFloorCount(property.floor_count);
-      const { data, error: roomError } = await supabase.from('property_rooms').select('id, number, floor').eq('property_id', property.id).order('number');
+      const [roomsResult, residentsResult] = await Promise.all([
+        supabase.from('property_rooms').select('id, number, floor').eq('property_id', property.id).order('number'),
+        supabase.from('resident_details').select('id, full_name, email, phone, origin_address, room, floor, activity_status, institution').eq('property_id', property.id).order('room'),
+      ]);
+      const { data, error: roomError } = roomsResult;
       if (roomError) throw roomError;
       setRooms(data ?? []);
+      if (residentsResult.error) throw residentsResult.error;
+      setResidents((residentsResult.data ?? []) as Resident[]);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Data kamar gagal dimuat.');
     } finally { setLoading(false); }
@@ -48,7 +66,19 @@ export default function OwnerRoomsScreen() {
     </View>
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.retry} onPress={load}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.summary}><Building2 size={19} color="#2563EB"/><Text style={styles.summaryText}>{registeredRoomCount} kamar · {floorCount} lantai</Text></View>
-      {rooms.length === 0 ? <View style={styles.empty}><DoorOpen size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Rincian nomor kamar belum tersedia</Text><Text style={styles.sub}>Saat pendaftaran, yang disimpan adalah jumlah kamar dan jumlah lantai kos.</Text></View> : rooms.map((room) => <View key={room.id} style={styles.roomCard}>
+      <Text style={styles.sectionTitle}>Penghuni terdaftar ({residents.length})</Text>
+      {residents.map((resident) => <View key={resident.id} style={styles.residentCard}>
+        <View style={styles.roomIcon}><User size={18} color="#2563EB" /></View>
+        <View style={styles.residentInfo}>
+          <Text style={styles.roomName}>{resident.full_name}</Text>
+          <Text style={styles.sub}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text>
+          <Text style={styles.residentDetail}>{resident.activity_status === 'mahasiswa' ? 'Mahasiswa' : resident.activity_status === 'karyawan' ? 'Karyawan' : 'Status belum diisi'}{resident.institution ? ` · ${resident.institution}` : ''}</Text>
+          <View style={styles.residentContact}><Mail size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.email || 'Email belum diisi'}</Text></View>
+          <View style={styles.residentContact}><Phone size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.phone || 'Nomor telepon belum diisi'}</Text></View>
+          <View style={styles.residentContact}><MapPin size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.origin_address || 'Alamat asal belum diisi'}</Text></View>
+        </View>
+      </View>)}
+      {rooms.length === 0 && residents.length === 0 ? <View style={styles.empty}><DoorOpen size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Belum ada penghuni terdaftar</Text><Text style={styles.sub}>Penghuni akan muncul di sini setelah mendaftar dengan nama kos yang sama.</Text></View> : rooms.map((room) => <View key={room.id} style={styles.roomCard}>
         <View style={styles.roomIcon}><DoorOpen size={18} color="#2563EB" /></View>
         <View style={{ flex: 1 }}><Text style={styles.roomName}>Kamar {room.number}</Text><Text style={styles.sub}>{room.floor ? `Lantai ${room.floor}` : 'Lantai belum ditentukan'}</Text></View>
       </View>)}
@@ -70,7 +100,12 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 10, paddingBottom: 28 },
   summary: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 15, borderRadius: 14, backgroundColor: '#EFF6FF' },
   summaryText: { fontSize: 13, fontWeight: '800', color: '#1E40AF' },
+  sectionTitle: { marginTop: 6, fontSize: 14, fontWeight: '800', color: '#0F172A' },
   roomCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 },
+  residentCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 },
+  residentInfo: { flex: 1, gap: 5 },
+  residentDetail: { flexShrink: 1, color: '#64748B', fontSize: 12, lineHeight: 17 },
+  residentContact: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   roomIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#EFF6FF' },
   roomName: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
   empty: { minHeight: 200, padding: 20, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0' },
