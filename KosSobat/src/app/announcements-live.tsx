@@ -12,6 +12,7 @@ type Announcement = {
   content: string;
   published_at: string;
   manager_note: string | null;
+  property_id: string | null;
 };
 
 export default function AnnouncementsScreen() {
@@ -32,17 +33,24 @@ export default function AnnouncementsScreen() {
       const supabase = getSupabase();
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
+      let announcementQuery = supabase.from('announcements').select('id, category, title, content, published_at, manager_note, property_id').order('published_at', { ascending: false });
       if (authData.user) {
-        const { data: profile, error: profileError } = await supabase.from('users').select('role').eq('id', authData.user.id).maybeSingle();
+        const { data: profile, error: profileError } = await supabase.from('users').select('role, property_id').eq('id', authData.user.id).maybeSingle();
         if (profileError) throw profileError;
         setCanPublish(profile?.role === 'pemilik');
+        let propertyId = profile?.property_id ?? null;
+        if (profile?.role === 'pemilik' && !propertyId) {
+          const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', authData.user.id).maybeSingle();
+          if (propertyError) throw propertyError;
+          propertyId = property?.id ?? null;
+        }
+        if (propertyId) announcementQuery = announcementQuery.or(`property_id.is.null,property_id.eq.${propertyId}`);
+        else announcementQuery = announcementQuery.is('property_id', null);
       } else {
         setCanPublish(false);
+        announcementQuery = announcementQuery.is('property_id', null);
       }
-      const { data, error: queryError } = await supabase
-        .from('announcements')
-        .select('id, category, title, content, published_at, manager_note')
-        .order('published_at', { ascending: false });
+      const { data, error: queryError } = await announcementQuery;
       if (queryError) throw queryError;
       setItems((data ?? []) as Announcement[]);
     } catch (loadError) {
@@ -64,10 +72,17 @@ export default function AnnouncementsScreen() {
     setIsPublishing(true);
     setPublishError(null);
     try {
-      const { error: insertError } = await getSupabase().from('announcements').insert({
+      const supabase = getSupabase();
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error('Silakan masuk sebagai pemilik untuk menerbitkan pengumuman.');
+      const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', auth.user.id).single();
+      if (propertyError) throw propertyError;
+      const { error: insertError } = await supabase.from('announcements').insert({
         category,
         title: cleanTitle,
         content: cleanContent,
+        property_id: property.id,
       });
       if (insertError) throw insertError;
       setTitle('');

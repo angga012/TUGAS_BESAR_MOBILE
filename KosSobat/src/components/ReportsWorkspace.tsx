@@ -1,0 +1,138 @@
+import { router } from 'expo-router';
+import { ArrowLeft, CheckCircle2, ClipboardList, Clock3, RefreshCw, Send, Wrench } from 'lucide-react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { getSupabase } from '../services/supabase';
+
+type Role = 'penghuni' | 'pemilik';
+type ReportStatus = 'baru' | 'diproses' | 'selesai';
+type Report = { id: string; resident_id: string; title: string; description: string; status: ReportStatus; created_at: string };
+
+export function ReportsWorkspace({ role }: { role: Role }) {
+  const [reports, setReports] = useState<Report[]>([]);
+  const [residentNames, setResidentNames] = useState<Record<string, string>>({});
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const supabase = getSupabase();
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error('Silakan masuk kembali untuk melihat laporan.');
+      const query = supabase.from('maintenance_reports').select('id, resident_id, title, description, status, created_at').order('created_at', { ascending: false });
+      const { data, error: queryError } = role === 'pemilik'
+        ? await query
+        : await query.eq('resident_id', auth.user.id);
+      if (queryError) throw queryError;
+      const rows = (data ?? []) as Report[];
+      setReports(rows);
+      if (role === 'pemilik' && rows.length) {
+        const ids = [...new Set(rows.map((item) => item.resident_id))];
+        const { data: residents, error: residentsError } = await supabase.from('resident_details').select('id, full_name').in('id', ids);
+        if (residentsError) throw residentsError;
+        setResidentNames(Object.fromEntries((residents ?? []).map((item) => [item.id, item.full_name])));
+      } else {
+        setResidentNames({});
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Laporan gagal dimuat.');
+    } finally {
+      setLoading(false);
+    }
+  }, [role]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const submit = async () => {
+    const cleanTitle = title.trim();
+    const cleanDescription = description.trim();
+    if (!cleanTitle || !cleanDescription) {
+      Alert.alert('Data belum lengkap', 'Isi judul dan detail laporan terlebih dahulu.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const supabase = getSupabase();
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error('Sesi akun tidak ditemukan. Silakan masuk kembali.');
+      const { data: resident, error: residentError } = await supabase.from('users').select('property_id').eq('id', auth.user.id).single();
+      if (residentError) throw residentError;
+      if (!resident.property_id) throw new Error('Akun belum terhubung dengan properti kos.');
+      const { error: insertError } = await supabase.from('maintenance_reports').insert({
+        resident_id: auth.user.id,
+        property_id: resident.property_id,
+        title: cleanTitle,
+        description: cleanDescription,
+      });
+      if (insertError) throw insertError;
+      setTitle('');
+      setDescription('');
+      await load();
+      Alert.alert('Laporan terkirim', 'Pemilik kos dapat melihat laporan ini sekarang.');
+    } catch (submitError) {
+      Alert.alert('Gagal mengirim laporan', submitError instanceof Error ? submitError.message : 'Silakan coba lagi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeStatus = async (report: Report) => {
+    const nextStatus: ReportStatus = report.status === 'baru' ? 'diproses' : 'selesai';
+    setBusy(true);
+    try {
+      const { error: updateError } = await getSupabase().from('maintenance_reports').update({ status: nextStatus }).eq('id', report.id);
+      if (updateError) throw updateError;
+      await load();
+    } catch (updateError) {
+      Alert.alert('Status tidak dapat diperbarui', updateError instanceof Error ? updateError.message : 'Silakan coba lagi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusText = (status: ReportStatus) => status === 'baru' ? 'Baru' : status === 'diproses' ? 'Sedang diproses' : 'Selesai';
+  const back = () => router.canGoBack() ? router.back() : router.replace(role === 'pemilik' ? '/owner-home' : '/home');
+
+  return <SafeAreaView style={styles.safe}>
+    <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={styles.header}>
+      <TouchableOpacity style={styles.icon} onPress={back} accessibilityRole="button" accessibilityLabel="Kembali"><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
+      <View style={styles.headerTitle}><Text style={styles.heading}>Laporan Penghuni</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan untuk properti Anda' : 'Laporan kerusakan ke pemilik kos'}</Text></View>
+      <TouchableOpacity style={styles.icon} onPress={load} accessibilityRole="button" accessibilityLabel="Muat ulang"><RefreshCw size={18} color="#2563EB" /></TouchableOpacity>
+    </View>
+    <ScrollView contentContainerStyle={styles.content}>
+      {role === 'penghuni' ? <View style={styles.form}>
+        <Text style={styles.formTitle}>Buat laporan kerusakan</Text>
+        <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Contoh: Keran kamar mandi bocor" placeholderTextColor="#94A3B8" maxLength={120} />
+        <TextInput style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Jelaskan kerusakan dan lokasinya..." placeholderTextColor="#94A3B8" multiline maxLength={2000} />
+        <TouchableOpacity style={styles.submit} disabled={busy} onPress={submit} accessibilityRole="button">
+          {busy ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={16} color="#FFFFFF" /><Text style={styles.submitText}>Kirim laporan</Text></>}
+        </TouchableOpacity>
+      </View> : null}
+      <Text style={styles.sectionTitle}>{role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'} ({reports.length})</Text>
+      {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada laporan</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : reports.map((report) => <View style={styles.card} key={report.id}>
+        <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' · ' : ''}{new Date(report.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
+        <Text style={styles.description}>{report.description}</Text>
+        <View style={styles.statusRow}><Clock3 size={15} color={report.status === 'selesai' ? '#15803D' : '#B45309'} /><Text style={[styles.status, report.status === 'selesai' && styles.done]}>{statusText(report.status)}</Text></View>
+        {role === 'pemilik' && report.status !== 'selesai' ? <TouchableOpacity style={styles.statusButton} onPress={() => changeStatus(report)} disabled={busy}><CheckCircle2 size={16} color="#FFFFFF" /><Text style={styles.submitText}>{report.status === 'baru' ? 'Tandai diproses' : 'Tandai selesai'}</Text></TouchableOpacity> : null}
+      </View>)}
+    </ScrollView>
+  </SafeAreaView>;
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F8FAFC' }, header: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
+  icon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, headerTitle: { flex: 1 }, heading: { color: '#0F172A', fontSize: 16, fontWeight: '800' }, muted: { color: '#64748B', fontSize: 12, lineHeight: 18 },
+  content: { padding: 16, gap: 12, paddingBottom: 32 }, form: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 }, formTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 }, textarea: { minHeight: 90, textAlignVertical: 'top' },
+  submit: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, backgroundColor: '#2563EB' }, submitText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' }, sectionTitle: { marginTop: 4, fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  card: { padding: 15, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 }, badge: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#FEF2F2' }, cardHeading: { flex: 1, gap: 3 }, cardTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, description: { fontSize: 13, lineHeight: 20, color: '#475569' }, statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, status: { fontSize: 12, fontWeight: '700', color: '#B45309' }, done: { color: '#15803D' }, statusButton: { minHeight: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderRadius: 10, backgroundColor: '#15803D' },
+  state: { minHeight: 170, padding: 20, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, error: { color: '#B91C1C', fontSize: 13, textAlign: 'center' }, link: { color: '#2563EB', fontSize: 13, fontWeight: '700' },
+});

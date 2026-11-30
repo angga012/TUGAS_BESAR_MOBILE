@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Bell, Building2, DoorOpen, Home, MessageSquare, RefreshCw, User } from 'lucide-react-native';
+import { Bell, Building2, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, RefreshCw, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,7 +55,9 @@ export default function OwnerHomeScreen() {
         </View>
       </> : <View style={styles.empty}><Building2 size={28} color="#94A3B8"/><Text style={styles.title}>Properti belum tersedia</Text><Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text></View>}
       <View style={styles.links}>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-rooms')}><DoorOpen size={18} color="#2563EB"/><Text style={styles.linkText}>Data Kamar</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-rooms')}><Users size={18} color="#2563EB"/><Text style={styles.linkText}>Penghuni</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-reports')}><ClipboardList size={18} color="#DC2626"/><Text style={styles.linkText}>Laporan</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.link} onPress={() => router.push('/announcements')}><Megaphone size={18} color="#2563EB"/><Text style={styles.linkText}>Pengumuman</Text></TouchableOpacity>
       </View>
     </ScrollView>
     <View style={styles.bottomNav}>

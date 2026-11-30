@@ -27,6 +27,7 @@ export default function RootLayout() {
         <Stack.Screen name="profile" options={{ headerShown: false }} />
         <Stack.Screen name="owner-home" options={{ headerShown: false }} />
         <Stack.Screen name="owner-rooms" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-reports" options={{ headerShown: false }} />
         <Stack.Screen name="owner-forum" options={{ headerShown: false }} />
         <Stack.Screen name="owner-profile" options={{ headerShown: false }} />
       </Stack>

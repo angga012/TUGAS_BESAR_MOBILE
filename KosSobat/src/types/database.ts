@@ -76,12 +76,23 @@ export type Database = {
       }, 'resident_id' | 'period' | 'total' | 'due_date'>;
       announcements: Table<{
         id: string;
+        property_id: string | null;
         category: 'penting' | 'agenda' | 'info';
         title: string;
         content: string;
         published_at: string;
         manager_note: string | null;
       }, 'title' | 'content'>;
+      maintenance_reports: Table<{
+        id: string;
+        resident_id: string;
+        property_id: string;
+        title: string;
+        description: string;
+        status: 'baru' | 'diproses' | 'selesai';
+        created_at: string;
+        updated_at: string;
+      }, 'resident_id' | 'property_id' | 'title' | 'description'>;
       payment_confirmations: Table<{
         id: string;
         invoice_id: string;
