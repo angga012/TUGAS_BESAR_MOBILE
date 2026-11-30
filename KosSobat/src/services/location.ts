@@ -1,22 +1,19 @@
-// src/services/location.ts
-// Helper for getting device location using expo-location
-
 import * as Location from 'expo-location';
 
-export async function getCurrentLocation() {
-  try {
-    // Request permission
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      console.warn('Location permission not granted');
-      return null;
-    }
-    const location = await Location.getCurrentPositionAsync({});
-    const { latitude, longitude } = location.coords;
-    return { latitude, longitude };
-  } catch (e) {
-    console.error('Error fetching location', e);
-    return null;
-  }
-}
+export type CurrentLocation = { latitude: number; longitude: number; accuracy: number | null };
 
+export async function getCurrentLocation(): Promise<CurrentLocation> {
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (permission.status !== 'granted') {
+    throw new Error(permission.canAskAgain
+      ? 'Izin lokasi belum diberikan. Izinkan akses lokasi saat aplikasi digunakan.'
+      : 'Akses lokasi diblokir. Aktifkan izin lokasi KosSobat melalui Pengaturan perangkat.');
+  }
+
+  const result = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+  return {
+    latitude: result.coords.latitude,
+    longitude: result.coords.longitude,
+    accuracy: result.coords.accuracy,
+  };
+}

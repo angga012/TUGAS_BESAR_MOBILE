@@ -11,6 +11,7 @@ import {
   Home,
   Info,
   Megaphone,
+  MapPin,
   MessageSquare,
   Receipt,
   RefreshCw,
@@ -196,6 +197,17 @@ export default function BerandaPenghuniScreen() {
                   <Text style={styles.gridDesc}>& Agenda Kegiatan</Text>
                 </TouchableOpacity>
 
+                {/* Lokasi dan sensor perangkat */}
+                <TouchableOpacity
+                  style={styles.gridCard}
+                  activeOpacity={0.7}
+                  onPress={() => router.push('/location')}>
+                  <View style={[styles.gridIconBox, { backgroundColor: '#ECFDF5' }]}>
+                    <MapPin size={20} color="#059669" />
+                  </View>
+                  <Text style={styles.gridTitle}>Lokasi & Sensor</Text>
+                  <Text style={styles.gridDesc}>GPS dan gerakan ponsel</Text>
+                </TouchableOpacity>
                 {/* Kamar & Penghuni */}
                 <TouchableOpacity
                   style={styles.gridCard}

@@ -95,18 +95,10 @@ export default function LoginScreen() {
     return () => subscription.remove();
   }, []);
 
-  // Initialize push notifications and fetch device location on mount
+  // Izin lokasi diminta dari halaman Lokasi & Sensor, bukan otomatis saat masuk.
   useEffect(() => {
-    (async () => {
-      await registerForPushNotificationsAsync();
-      const loc = await getCurrentLocation();
-      if (loc) {
-        console.log('Current location:', loc);
-      }
-    })();
+    void registerForPushNotificationsAsync();
   }, []);
-
-
 
   const handleLogin = async () => {
     setLoginError(null);
