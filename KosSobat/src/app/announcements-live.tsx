@@ -1,10 +1,9 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, RefreshCw, Send } from 'lucide-react-native';
+import { ArrowLeft, Bell, CalendarDays, ChevronRight, ClipboardList, Info, Megaphone, Receipt, RefreshCw } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
-import { notifyAppEvent } from '../services/notification';
 
 type Announcement = {
   id: string;
@@ -15,15 +14,19 @@ type Announcement = {
   manager_note: string | null;
   property_id: string | null;
 };
+type ResidentNotice = {
+  id: string;
+  kind: 'laporan' | 'pembayaran';
+  title: string;
+  content: string;
+  created_at: string;
+  route: '/owner-reports' | '/owner-payments';
+};
 
 export default function AnnouncementsScreen() {
   const [items, setItems] = useState<Announcement[]>([]);
+  const [residentNotices, setResidentNotices] = useState<ResidentNotice[]>([]);
   const [canPublish, setCanPublish] = useState(false);
-  const [category, setCategory] = useState<Announcement['category']>('info');
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [publishError, setPublishError] = useState<string | null>(null);
-  const [isPublishing, setIsPublishing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,146 +37,146 @@ export default function AnnouncementsScreen() {
       const supabase = getSupabase();
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
-      let announcementQuery = supabase.from('announcements').select('id, category, title, content, published_at, manager_note, property_id').order('published_at', { ascending: false });
-      if (authData.user) {
-        const { data: profile, error: profileError } = await supabase.from('users').select('role, property_id').eq('id', authData.user.id).maybeSingle();
-        if (profileError) throw profileError;
-        setCanPublish(profile?.role === 'pemilik');
-        let propertyId = profile?.property_id ?? null;
-        if (profile?.role === 'pemilik' && !propertyId) {
-          const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', authData.user.id).maybeSingle();
+      if (!authData.user) throw new Error('Silakan masuk kembali untuk melihat notifikasi.');
+
+      const { data: profile, error: profileError } = await supabase.from('users')
+        .select('role, property_id').eq('id', authData.user.id).maybeSingle();
+      if (profileError) throw profileError;
+
+      if (profile?.role === 'pemilik') {
+        setCanPublish(true);
+        let propertyId = profile.property_id;
+        if (!propertyId) {
+          const { data: property, error: propertyError } = await supabase.from('properties')
+            .select('id').eq('owner_id', authData.user.id).maybeSingle();
           if (propertyError) throw propertyError;
           propertyId = property?.id ?? null;
         }
-        if (propertyId) announcementQuery = announcementQuery.or(`property_id.is.null,property_id.eq.${propertyId}`);
-        else announcementQuery = announcementQuery.is('property_id', null);
-      } else {
-        setCanPublish(false);
-        announcementQuery = announcementQuery.is('property_id', null);
+        if (!propertyId) throw new Error('Properti kos belum terhubung dengan akun pemilik.');
+
+        const { data: residents, error: residentsError } = await supabase.from('resident_details')
+          .select('id, full_name').eq('property_id', propertyId);
+        if (residentsError) throw residentsError;
+        const names = Object.fromEntries((residents ?? []).map((resident) => [resident.id, resident.full_name]));
+        const residentIds = Object.keys(names);
+        if (!residentIds.length) {
+          setResidentNotices([]);
+          setItems([]);
+          return;
+        }
+
+        const [reportsResult, invoicesResult] = await Promise.all([
+          supabase.from('maintenance_reports').select('id, resident_id, title, description, created_at')
+            .eq('property_id', propertyId).order('created_at', { ascending: false }),
+          supabase.from('invoices').select('id, resident_id, period').in('resident_id', residentIds),
+        ]);
+        if (reportsResult.error) throw reportsResult.error;
+        if (invoicesResult.error) throw invoicesResult.error;
+
+        const invoices = invoicesResult.data ?? [];
+        const invoiceIds = invoices.map((invoice) => invoice.id);
+        const confirmationsResult = invoiceIds.length
+          ? await supabase.from('payment_confirmations').select('id, invoice_id, resident_id, submitted_at')
+              .in('invoice_id', invoiceIds).order('submitted_at', { ascending: false })
+          : { data: [], error: null };
+        if (confirmationsResult.error) throw confirmationsResult.error;
+
+        const periods = Object.fromEntries(invoices.map((invoice) => [invoice.id, invoice.period]));
+        const reportNotices: ResidentNotice[] = (reportsResult.data ?? []).map((report) => ({
+          id: 'report-' + report.id,
+          kind: 'laporan',
+          title: 'Laporan kerusakan: ' + report.title,
+          content: (names[report.resident_id] ?? 'Penghuni') + ' mengirim laporan. ' + report.description,
+          created_at: report.created_at,
+          route: '/owner-reports',
+        }));
+        const paymentNotices: ResidentNotice[] = (confirmationsResult.data ?? []).map((confirmation) => ({
+          id: 'payment-' + confirmation.id,
+          kind: 'pembayaran',
+          title: 'Konfirmasi pembayaran',
+          content: (names[confirmation.resident_id] ?? 'Penghuni') + ' mengirim konfirmasi untuk tagihan ' + (periods[confirmation.invoice_id] ?? '') + '.',
+          created_at: confirmation.submitted_at,
+          route: '/owner-payments',
+        }));
+        setResidentNotices([...reportNotices, ...paymentNotices].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+        setItems([]);
+        return;
       }
+
+      setCanPublish(false);
+      setResidentNotices([]);
+      let announcementQuery = supabase.from('announcements')
+        .select('id, category, title, content, published_at, manager_note, property_id')
+        .order('published_at', { ascending: false });
+      const propertyId = profile?.property_id ?? null;
+      if (propertyId) announcementQuery = announcementQuery.or('property_id.is.null,property_id.eq.' + propertyId);
+      else announcementQuery = announcementQuery.is('property_id', null);
       const { data, error: queryError } = await announcementQuery;
       if (queryError) throw queryError;
       setItems((data ?? []) as Announcement[]);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Pengumuman gagal dimuat.');
+      setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  useEffect(() => { loadAnnouncements(); }, [loadAnnouncements]);
+  useEffect(() => { void loadAnnouncements(); }, [loadAnnouncements]);
 
-  const publishAnnouncement = async () => {
-    const cleanTitle = title.trim();
-    const cleanContent = content.trim();
-    if (!cleanTitle || !cleanContent) {
-      setPublishError('Isi judul dan pesan pengumuman terlebih dahulu.');
-      return;
-    }
-    setIsPublishing(true);
-    setPublishError(null);
-    try {
-      const supabase = getSupabase();
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!auth.user) throw new Error('Silakan masuk sebagai pemilik untuk menerbitkan pengumuman.');
-      const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', auth.user.id).single();
-      if (propertyError) throw propertyError;
-      const { data: createdAnnouncement, error: insertError } = await supabase.from('announcements').insert({
-        category,
-        title: cleanTitle,
-        content: cleanContent,
-        property_id: property.id,
-      }).select('id').single();
-      if (insertError) throw insertError;
-      void notifyAppEvent('announcement_created', createdAnnouncement.id);
-      setTitle('');
-      setContent('');
-      await loadAnnouncements();
-    } catch (publishFailure) {
-      setPublishError(publishFailure instanceof Error ? publishFailure.message : 'Pengumuman gagal diterbitkan.');
-    } finally {
-      setIsPublishing(false);
-    }
-  };
+  const back = () => router.canGoBack() ? router.back() : router.replace(canPublish ? '/owner-home' : '/home');
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <View style={styles.header}>
-        <TouchableOpacity style={styles.iconButton} onPress={() => router.canGoBack() ? router.back() : router.replace(canPublish ? "/owner-home" : "/home")} accessibilityLabel="Kembali">
+        <TouchableOpacity style={styles.iconButton} onPress={back} accessibilityRole="button" accessibilityLabel="Kembali">
           <ArrowLeft size={20} color="#0F172A" />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>Notifikasi & Pengumuman</Text>
-          <Text style={styles.headerSubtitle}>Pengumuman yang sama untuk pemilik dan penghuni</Text>
+          <Text style={styles.headerTitle}>{canPublish ? 'Notifikasi dari penghuni' : 'Notifikasi & Pengumuman'}</Text>
+          <Text style={styles.headerSubtitle}>{canPublish ? 'Laporan kerusakan dan konfirmasi pembayaran' : 'Pengumuman dari pengelola kos'}</Text>
         </View>
-        <TouchableOpacity style={styles.iconButton} onPress={loadAnnouncements} accessibilityLabel="Muat ulang">
+        <TouchableOpacity style={styles.iconButton} onPress={() => void loadAnnouncements()} accessibilityRole="button" accessibilityLabel="Muat ulang">
           <RefreshCw size={18} color="#2563EB" />
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        {canPublish && (
-          <View style={styles.composerCard}>
-            <Text style={styles.composerTitle}>Buat pengumuman untuk penghuni</Text>
-            <View style={styles.categoryOptions}>
-              {(['info', 'agenda', 'penting'] as const).map((item) => (
-                <TouchableOpacity
-                  key={item}
-                  style={[styles.categoryOption, category === item && styles.categoryOptionActive]}
-                  onPress={() => setCategory(item)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: category === item }}>
-                  <Text style={[styles.categoryOptionText, category === item && styles.categoryOptionTextActive]}>
-                    {item === 'info' ? 'Info' : item === 'agenda' ? 'Agenda' : 'Penting'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TextInput
-              style={styles.composerInput}
-              placeholder="Judul pengumuman"
-              placeholderTextColor="#94A3B8"
-              value={title}
-              onChangeText={setTitle}
-              maxLength={120}
-            />
-            <TextInput
-              style={[styles.composerInput, styles.messageInput]}
-              placeholder="Tulis informasi untuk penghuni..."
-              placeholderTextColor="#94A3B8"
-              value={content}
-              onChangeText={setContent}
-              multiline
-              maxLength={4000}
-            />
-            {publishError ? <Text accessibilityRole="alert" style={styles.publishError}>{publishError}</Text> : null}
-            <TouchableOpacity
-              style={[styles.publishButton, isPublishing && styles.publishButtonDisabled]}
-              onPress={publishAnnouncement}
-              disabled={isPublishing}
-              accessibilityRole="button"
-              accessibilityLabel="Terbitkan pengumuman">
-              {isPublishing ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Send size={16} color="#FFFFFF" />}
-              <Text style={styles.publishButtonText}>{isPublishing ? 'Menerbitkan...' : 'Terbitkan'}</Text>
-            </TouchableOpacity>
-          </View>
-        )}
         {isLoading ? (
-          <View style={styles.emptyState}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat pengumuman…</Text></View>
+          <View style={styles.emptyState}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat notifikasi...</Text></View>
         ) : error ? (
           <View style={styles.emptyState}>
             <Info size={26} color="#DC2626" />
-            <Text style={styles.emptyTitle}>Pengumuman tidak dapat dimuat</Text>
+            <Text style={styles.emptyTitle}>Notifikasi tidak dapat dimuat</Text>
             <Text style={styles.muted}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={loadAnnouncements}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.retryButton} onPress={() => void loadAnnouncements()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
           </View>
-        ) : items.length === 0 ? (
+        ) : canPublish ? residentNotices.length === 0 ? (
           <View style={styles.emptyState}>
             <Bell size={28} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Belum ada notifikasi</Text>
-            <Text style={styles.muted}>Pengumuman dari pengelola akan muncul di sini setelah diterbitkan.</Text>
+            <Text style={styles.emptyTitle}>Belum ada notifikasi dari penghuni</Text>
+            <Text style={styles.muted}>Laporan kerusakan dan konfirmasi pembayaran penghuni akan muncul di sini.</Text>
+          </View>
+        ) : residentNotices.map((notice) => (
+          <TouchableOpacity key={notice.id} style={styles.card} onPress={() => router.push(notice.route)} accessibilityRole="button">
+            <View style={styles.cardHeading}>
+              <View style={[styles.categoryIcon, notice.kind === 'pembayaran' && styles.paymentIcon]}>
+                {notice.kind === 'laporan' ? <ClipboardList size={18} color="#DC2626" /> : <Receipt size={18} color="#15803D" />}
+              </View>
+              <View style={styles.cardHeadingText}>
+                <Text style={styles.category}>{notice.kind === 'laporan' ? 'LAPORAN PENGHUNI' : 'PEMBAYARAN PENGHUNI'}</Text>
+                <Text style={styles.date}>{new Date(notice.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text>
+              </View>
+              <ChevronRight size={18} color="#94A3B8" />
+            </View>
+            <Text style={styles.title}>{notice.title}</Text>
+            <Text style={styles.body}>{notice.content}</Text>
+          </TouchableOpacity>
+        )) : items.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Bell size={28} color="#94A3B8" />
+            <Text style={styles.emptyTitle}>Belum ada pengumuman</Text>
+            <Text style={styles.muted}>Pengumuman dari pengelola kos akan muncul di sini.</Text>
           </View>
         ) : items.map((item) => (
           <View key={item.id} style={styles.card}>
@@ -204,23 +207,11 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   headerSubtitle: { marginTop: 3, fontSize: 11, color: '#64748B' },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
-  composerCard: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 16 },
-  composerTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
-  categoryOptions: { flexDirection: 'row', gap: 8 },
-  categoryOption: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 18, backgroundColor: '#F1F5F9' },
-  categoryOptionActive: { backgroundColor: '#DBEAFE' },
-  categoryOptionText: { color: '#475569', fontSize: 12, fontWeight: '600' },
-  categoryOptionTextActive: { color: '#1D4ED8', fontWeight: '800' },
-  composerInput: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 },
-  messageInput: { minHeight: 84, textAlignVertical: 'top' },
-  publishError: { color: '#B91C1C', fontSize: 12 },
-  publishButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, backgroundColor: '#2563EB' },
-  publishButtonDisabled: { opacity: 0.6 },
-  publishButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   card: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  categoryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
+  categoryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FEF2F2', alignItems: 'center', justifyContent: 'center' },
   importantIcon: { backgroundColor: '#FEF2F2' },
+  paymentIcon: { backgroundColor: '#DCFCE7' },
   cardHeadingText: { flex: 1, gap: 3 },
   category: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, color: '#2563EB' },
   date: { fontSize: 11, color: '#64748B' },
