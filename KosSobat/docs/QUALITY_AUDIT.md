@@ -1,21 +1,18 @@
 ﻿# Laporan Audit Kualitas KosSobat
 
-Tanggal: 29 November 2026. Ruang lingkup: pemeriksaan lokal source, schema SQL, test suite, TypeScript, ESLint, dan `npm audit`. Tidak memakai kredensial atau melakukan perubahan ke project Supabase produksi.
+Tanggal pembaruan: 30 November 2026. Ruang lingkup: pemeriksaan lokal source, schema SQL, test suite, TypeScript, ESLint, dan `npm audit`. Tidak memakai kredensial atau melakukan perubahan ke project Supabase produksi.
 
 ## 1. Test case dan hasil uji
 
 | ID | Skenario | Hasil aktual |
 |---|---|---|
-| API-01 | Data dashboard dipetakan dari hasil Supabase | Lulus |
-| API-02 | Invoice tidak ditemukan | Lulus |
-| API-03 | Sesi/user tidak tersedia | Lulus |
-| API-04 | Query ditolak/error (termasuk jalur RLS) | Lulus |
-| API-05 | Konfirmasi pembayaran dikirim | Lulus |
-| UI-01 | Status loading pengumuman sebelum promise selesai | Lulus |
-| UI-02 | Data pengumuman dari Supabase tampil di UI | Lulus |
-| ASYNC-01 | Error tampil dan tombol coba lagi memuat ulang data | Lulus |
+| API-01 | Data dashboard dipetakan dari hasil Supabase | Belum ada bukti lulus pada run terakhir |
+| UI-01 | Status loading pengumuman sebelum promise selesai | Gagal: timeout 5 detik |
+| UI-02 | Data pengumuman dari Supabase tampil di UI | Gagal pada render hasil Supabase |
+| ASYNC-01 | Error tampil dan tombol coba lagi memuat ulang data | Gagal pada render error/retry |
+| REG-01 | Registrasi pemilik | Lulus |
 
-Perintah `npm.cmd test -- --coverage`: **3 suite lulus, 9/9 test lulus**. Coverage dari suite ini: statements 65.85%, branches 61.76%, functions 76.92%, lines 76.19%. Angka tersebut hanya untuk file yang disentuh test, bukan seluruh aplikasi. Ada warning React `act(...)` dari renderer saat state async diperbarui; assertions tetap lulus.
+Perintah `npm.cmd test -- --coverage` pada 30 November 2026: **2 suite gagal, 1 suite lulus; 3/5 test lulus**. Jest melaporkan coverage statements 29,31%, branches 24,21%, functions 30%, dan lines 34,09%. Angka tersebut hanya untuk file yang disentuh suite ini. Suite `kostService.test.ts` gagal dijalankan karena module `expo-notifications` tidak ditransformasi oleh Jest, sedangkan suite pengumuman timeout atau tidak memperoleh hasil mock.
 
 ## 2. Bug/perbaikan tercatat
 
@@ -33,13 +30,13 @@ Perintah `npm.cmd test -- --coverage`: **3 suite lulus, 9/9 test lulus**. Covera
 
 API service diuji dengan mock Supabase pada `__tests__/kostService.test.ts`; UI dan loading/error/retry diuji pada `__tests__/announcements-screen.test.tsx`. Ini pengujian terisolasi dengan mock: koneksi jaringan, konfigurasi nyata Auth, kebijakan RLS di database remote, dan navigasi end-to-end belum diuji terhadap project Supabase atau perangkat nyata.
 
-Pemeriksaan statis: `npx.cmd tsc --noEmit` **lulus**. `npm.cmd run lint` **lulus dengan 0 error dan 2 warning BOM**.
+Pemeriksaan statis: `npm.cmd exec tsc -- --noEmit` saat ini **gagal** dengan 10 diagnostic pada app, service, dan Supabase Edge Function. `npm.cmd run lint` menghasilkan **0 error dan 3 warning**.
 
 ## 4. Profiling report
 
-**Belum ada pengukuran runtime yang dapat dinyatakan lulus.** Sesi ini tidak mendeteksi `adb` atau `xcrun`, sehingga tidak tersedia Android Studio Profiler/Xcode Instruments/perangkat untuk mengukur waktu render, frame drop, CPU, memori, atau cold start. Coverage bukan metrik performa dan tidak dipakai sebagai pengganti profiling.
+**Belum ada pengukuran runtime yang dapat dinyatakan lulus.** Pemeriksaan 30 November 2026 tidak mendeteksi `adb` atau `xcrun`, sehingga tidak tersedia Android Studio Profiler/Xcode Instruments/perangkat untuk mengukur waktu render, frame drop, CPU, memori, atau cold start. Laporan lengkap tersedia di [PROFILING_REPORT.md](./PROFILING_REPORT.md).
 
-Untuk melengkapi report runtime, jalankan development build di perangkat target, rekam React Native DevTools Profiler saat membuka dashboard, pengumuman, profil, dan chat; catat durasi interaksi, commit/render lambat, serta pemakaian CPU/memori dengan Android Studio Profiler atau Xcode Instruments. Lampirkan build, perangkat/OS, langkah reproduksi, dan file rekaman agar hasil dapat dibandingkan.
+Pengukuran lokal yang tersedia: lint 101,09 detik dengan 0 error/3 warning, type-check 61,23 detik dengan diagnostic saat ini, dan test suite 77,59 detik total perintah dengan 2 suite gagal/1 lulus serta 3/5 test lulus. Nilai ini mengukur tooling, bukan performa runtime. Untuk melengkapi report runtime, jalankan development build di perangkat target, rekam React Native DevTools Profiler saat membuka dashboard, pengumuman, profil, dan chat; catat durasi interaksi, commit/render lambat, serta pemakaian CPU/memori dengan Android Studio Profiler atau Xcode Instruments. Lampirkan build, perangkat/OS, langkah reproduksi, dan file rekaman agar hasil dapat dibandingkan.
 
 ## 5. Validasi keamanan dan aksesibilitas
 
@@ -56,4 +53,4 @@ Test UI membuktikan status loading, error, konten, dan aksi retry dapat ditemuka
 
 ## Kesimpulan
 
-Butir 1–3 tersedia dan lulus dalam cakupan test lokal di atas. Butir 4 serta validasi manual perangkat pada butir 5 belum lengkap; keterbatasan dan langkah pelengkapnya dicatat agar pemeriksaan statis/mock tidak disamakan dengan verifikasi produksi/perangkat.
+Test case API/UI/async memiliki kegagalan yang tercatat pada run 30 November 2026. Butir 4 serta validasi manual perangkat pada butir 5 belum lengkap. Keterbatasan dan langkah pelengkapnya dicatat agar pemeriksaan statis/mock tidak disamakan dengan verifikasi produksi/perangkat.
