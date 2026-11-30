@@ -27,6 +27,8 @@ export type Database = {
         name: string;
         address: string;
         type: 'putra' | 'putri' | 'campur';
+        room_count: number;
+        floor_count: number;
         created_at: string;
       }, 'owner_id' | 'name' | 'address' | 'type'>;
       property_rooms: Table<{

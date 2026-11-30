@@ -13,6 +13,8 @@ export async function registerApi(payload: {
   boardingHouseName?: string;
   propertyAddress?: string;
   propertyType?: 'putra' | 'putri' | 'campur';
+  roomCount?: number;
+  floorCount?: number;
   rooms?: { number: string; floor: string }[];
 }) {
   const { data, error } = await getSupabase().auth.signUp({
@@ -30,6 +32,8 @@ export async function registerApi(payload: {
         boarding_house_name: payload.boardingHouseName?.trim() || null,
         property_address: payload.propertyAddress?.trim() || null,
         property_type: payload.propertyType || null,
+        room_count: payload.roomCount ?? null,
+        floor_count: payload.floorCount ?? null,
         rooms: payload.rooms || [],
       },
     },

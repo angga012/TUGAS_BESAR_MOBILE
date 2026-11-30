@@ -15,7 +15,7 @@ Tanggal: 29 November 2026. Ruang lingkup: pemeriksaan lokal source, schema SQL, 
 | UI-02 | Data pengumuman dari Supabase tampil di UI | Lulus |
 | ASYNC-01 | Error tampil dan tombol coba lagi memuat ulang data | Lulus |
 
-Perintah `npm.cmd test -- --coverage`: **2 suite lulus, 8/8 test lulus**. Coverage dari suite ini: statements 86.20%, branches 72.05%, functions 90.00%, lines 97.77%. Angka tersebut hanya untuk file yang disentuh test, bukan seluruh aplikasi. Ada warning React `act(...)` dari renderer saat state async diperbarui; assertions tetap lulus.
+Perintah `npm.cmd test -- --coverage`: **3 suite lulus, 9/9 test lulus**. Coverage dari suite ini: statements 65.85%, branches 61.76%, functions 76.92%, lines 76.19%. Angka tersebut hanya untuk file yang disentuh test, bukan seluruh aplikasi. Ada warning React `act(...)` dari renderer saat state async diperbarui; assertions tetap lulus.
 
 ## 2. Bug/perbaikan tercatat
 
@@ -24,7 +24,9 @@ Perintah `npm.cmd test -- --coverage`: **2 suite lulus, 8/8 test lulus**. Covera
 | Client Supabase belum diberi tipe schema sehingga query bertipe `never` | Tipe tabel dibuat di `src/types/database.ts`, client memakai `Database`; TypeScript sekarang lulus. |
 | Chat dapat memakai `selectedContactId` yang nullable | Guard nilai dipasang di `src/components/ChatWorkspace.tsx`; TypeScript lulus. |
 | Beberapa warning lint dari import/tipe tidak terpakai | Import `ArrowLeft`, `Platform`, dan generic `Array<T>` dibersihkan pada file terkait. |
-| Belum ada test runner/case untuk service dan UI async | Jest Expo dan 8 test ditambahkan; seluruhnya lulus. |
+| Belum ada test runner/case untuk service dan UI async | Jest Expo dan 9 test ditambahkan; seluruhnya lulus. |
+| PIN IoT wajib di form pemilik tapi tidak dikirim atau disimpan | Field PIN dihapus; form kini mengonfirmasi kata sandi. Kartu yang menjanjikan otomatisasi QRIS/Smart Lock yang belum tersedia juga dihapus. Test API pendaftaran pemilik memastikan data properti dan kamar terkirim sebagai metadata signup. |
+| Form pemilik meminta nomor kamar satu per satu dan tidak mencatat kapasitas total | Form meminta jumlah kamar dan jumlah lantai; kedua nilai disimpan di `properties` dan ditampilkan di beranda/profil pemilik. Schema perlu dijalankan ulang di Supabase agar kolom dan trigger terbaru aktif. |
 | BOM di `forum.tsx` dan `owner-forum.tsx` | Belum diperbaiki; lint masih memberi 2 warning (0 error). |
 
 ## 3. API/UI/async testing

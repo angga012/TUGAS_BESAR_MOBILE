@@ -9,6 +9,8 @@ type Room = { id: string; number: string; floor: string };
 
 export default function OwnerRoomsScreen() {
   const [propertyName, setPropertyName] = useState('');
+  const [registeredRoomCount, setRegisteredRoomCount] = useState(0);
+  const [floorCount, setFloorCount] = useState(0);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -21,10 +23,12 @@ export default function OwnerRoomsScreen() {
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
-      const { data: property, error: propertyError } = await supabase.from('properties').select('id, name').eq('owner_id', auth.user.id).maybeSingle();
+      const { data: property, error: propertyError } = await supabase.from('properties').select('id, name, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
       if (propertyError) throw propertyError;
-      if (!property) { setPropertyName(''); setRooms([]); return; }
+      if (!property) { setPropertyName(''); setRegisteredRoomCount(0); setFloorCount(0); setRooms([]); return; }
       setPropertyName(property.name);
+      setRegisteredRoomCount(property.room_count);
+      setFloorCount(property.floor_count);
       const { data, error: roomError } = await supabase.from('property_rooms').select('id, number, floor').eq('property_id', property.id).order('number');
       if (roomError) throw roomError;
       setRooms(data ?? []);
@@ -43,8 +47,8 @@ export default function OwnerRoomsScreen() {
       <TouchableOpacity style={styles.iconButton} onPress={load}><RefreshCw size={17} color="#2563EB" /></TouchableOpacity>
     </View>
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.retry} onPress={load}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.summary}><Building2 size={19} color="#2563EB"/><Text style={styles.summaryText}>{rooms.length} unit terdaftar</Text></View>
-      {rooms.length === 0 ? <View style={styles.empty}><DoorOpen size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Belum ada data kamar</Text><Text style={styles.sub}>Kamar yang dimasukkan saat pendaftaran properti akan tampil di sini.</Text></View> : rooms.map((room) => <View key={room.id} style={styles.roomCard}>
+      <View style={styles.summary}><Building2 size={19} color="#2563EB"/><Text style={styles.summaryText}>{registeredRoomCount} kamar · {floorCount} lantai</Text></View>
+      {rooms.length === 0 ? <View style={styles.empty}><DoorOpen size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Rincian nomor kamar belum tersedia</Text><Text style={styles.sub}>Saat pendaftaran, yang disimpan adalah jumlah kamar dan jumlah lantai kos.</Text></View> : rooms.map((room) => <View key={room.id} style={styles.roomCard}>
         <View style={styles.roomIcon}><DoorOpen size={18} color="#2563EB" /></View>
         <View style={{ flex: 1 }}><Text style={styles.roomName}>Kamar {room.number}</Text><Text style={styles.sub}>{room.floor ? `Lantai ${room.floor}` : 'Lantai belum ditentukan'}</Text></View>
       </View>)}

@@ -19,6 +19,8 @@ create table if not exists public.properties (
   name text not null,
   address text not null,
   type text not null check (type in ('putra', 'putri', 'campur')),
+  room_count integer not null default 0 check (room_count >= 0),
+  floor_count integer not null default 0 check (floor_count >= 0),
   created_at timestamptz not null default now()
 );
 
@@ -29,6 +31,14 @@ create table if not exists public.property_rooms (
   floor text not null,
   unique (property_id, number)
 );
+
+alter table public.properties add column if not exists room_count integer not null default 0 check (room_count >= 0);
+alter table public.properties add column if not exists floor_count integer not null default 0 check (floor_count >= 0);
+
+update public.properties p
+set room_count = coalesce((select count(*) from public.property_rooms r where r.property_id = p.id), 0),
+    floor_count = coalesce((select count(distinct r.floor) from public.property_rooms r where r.property_id = p.id), 0)
+where p.room_count = 0 and p.floor_count = 0;
 
 alter table public.profiles add column if not exists property_id uuid references public.properties(id) on delete set null;
 
@@ -150,12 +160,14 @@ declare
   room_data jsonb;
 begin
   if new.raw_user_meta_data ->> 'role' = 'pemilik' then
-    insert into public.properties (owner_id, name, address, type)
+    insert into public.properties (owner_id, name, address, type, room_count, floor_count)
     values (
       new.id,
       coalesce(new.raw_user_meta_data ->> 'boarding_house_name', 'Properti Baru'),
       coalesce(new.raw_user_meta_data ->> 'property_address', ''),
-      coalesce(new.raw_user_meta_data ->> 'property_type', 'campur')
+      coalesce(new.raw_user_meta_data ->> 'property_type', 'campur'),
+      coalesce(nullif(new.raw_user_meta_data ->> 'room_count', '')::integer, jsonb_array_length(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb))),
+      coalesce(nullif(new.raw_user_meta_data ->> 'floor_count', '')::integer, (select count(distinct room.value ->> 'floor') from jsonb_array_elements(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb)) as room(value)))
     )
     returning id into new_property_id;
 

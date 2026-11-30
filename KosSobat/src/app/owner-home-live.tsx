@@ -5,12 +5,11 @@ import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, Touc
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
-type Property = { id: string; name: string; address: string; type: string };
+type Property = { id: string; name: string; address: string; type: string; room_count: number; floor_count: number };
 
 export default function OwnerHomeScreen() {
   const [ownerName, setOwnerName] = useState('');
   const [property, setProperty] = useState<Property | null>(null);
-  const [roomCount, setRoomCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,14 +22,9 @@ export default function OwnerHomeScreen() {
       if (authError) throw authError;
       if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
       setOwnerName(auth.user.user_metadata?.name ?? auth.user.email ?? 'Pemilik');
-      const { data, error: propertyError } = await supabase.from('properties').select('id, name, address, type').eq('owner_id', auth.user.id).maybeSingle();
+      const { data, error: propertyError } = await supabase.from('properties').select('id, name, address, type, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
       if (propertyError) throw propertyError;
       setProperty(data);
-      if (data) {
-        const { count, error: roomsError } = await supabase.from('property_rooms').select('id', { count: 'exact', head: true }).eq('property_id', data.id);
-        if (roomsError) throw roomsError;
-        setRoomCount(count ?? 0);
-      } else setRoomCount(0);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Data properti gagal dimuat.');
     } finally { setLoading(false); }
@@ -64,8 +58,8 @@ export default function OwnerHomeScreen() {
         </View>
         <View style={styles.card}>
           <View style={styles.row}><DoorOpen size={19} color="#2563EB"/><Text style={styles.title}>Unit terdaftar</Text></View>
-          <Text style={styles.count}>{roomCount}</Text>
-          <Text style={styles.muted}>Jumlah unit berasal dari data kamar properti.</Text>
+          <Text style={styles.count}>{property.room_count}</Text>
+          <Text style={styles.muted}>{property.floor_count} lantai</Text>
         </View>
       </> : <View style={styles.empty}><Building2 size={28} color="#94A3B8"/><Text style={styles.title}>Properti belum tersedia</Text><Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text></View>}
       <View style={styles.links}>

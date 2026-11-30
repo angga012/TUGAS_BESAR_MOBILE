@@ -9,7 +9,7 @@ export default function OwnerProfileScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [property, setProperty] = useState<{ name: string; address: string; type: string } | null>(null);
+  const [property, setProperty] = useState<{ name: string; address: string; type: string; room_count: number; floor_count: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +23,7 @@ export default function OwnerProfileScreen() {
         if (!auth.user) throw new Error('Sesi akun tidak ditemukan. Silakan masuk kembali.');
         const { data: profile, error: profileError } = await supabase.from('profiles').select('name, phone').eq('id', auth.user.id).maybeSingle();
         if (profileError) throw profileError;
-        const { data: propertyData, error: propertyError } = await supabase.from('properties').select('name, address, type').eq('owner_id', auth.user.id).maybeSingle();
+        const { data: propertyData, error: propertyError } = await supabase.from('properties').select('name, address, type, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
         if (propertyError) throw propertyError;
         if (!active) return;
         setName(profile?.name ?? auth.user.user_metadata?.name ?? auth.user.email ?? 'Pemilik');
@@ -69,6 +69,7 @@ export default function OwnerProfileScreen() {
             <Text style={styles.propertyName}>{property.name}</Text>
             <View style={styles.row}><MapPin size={15} color="#64748B"/><Text style={styles.value}>{property.address || 'Alamat belum diisi'}</Text></View>
             <Text style={styles.type}>{property.type}</Text>
+            <Text style={styles.value}>{property.room_count} kamar · {property.floor_count} lantai</Text>
           </> : <Text style={styles.value}>Belum ada properti yang terhubung.</Text>}
         </View>
         <TouchableOpacity style={styles.logoutButton} onPress={logout}><LogOut size={17} color="#B91C1C"/><Text style={styles.logoutText}>Keluar dari akun</Text></TouchableOpacity>

@@ -28,14 +28,10 @@ import {
   Eye,
   EyeOff,
   Check,
-  Plus,
-  Sparkles,
-  FileCheck2,
   Key,
   Users,
   MapPin,
   Zap,
-  X,
 } from 'lucide-react-native';
 
 const APP_LOGO = require('../Prototype/logo.png');
@@ -43,7 +39,6 @@ const APP_LOGO = require('../Prototype/logo.png');
 type RegisterRole = 'penghuni' | 'pemilik';
 type StatusAktivitas = 'mahasiswa' | 'karyawan';
 type TipeKos = 'putra' | 'putri' | 'campur';
-type RoomLocation = { number: string; floor: string };
 
 export default function RegisterScreen() {
   const params = useLocalSearchParams<{ role?: string }>();
@@ -78,17 +73,15 @@ export default function RegisterScreen() {
 
   const [namaProperti, setNamaProperti] = useState('');
   const [tipeKos, setTipeKos] = useState<TipeKos>('campur');
-  const [rooms, setRooms] = useState<RoomLocation[]>([]);
-  const [newRoomNumber, setNewRoomNumber] = useState('');
-  const [newRoomFloor, setNewRoomFloor] = useState('');
+  const [jumlahKamar, setJumlahKamar] = useState('');
+  const [jumlahLantai, setJumlahLantai] = useState('');
   const [alamatProperti, setAlamatProperti] = useState(
     ''
   );
 
   const [sandiPemilik, setSandiPemilik] = useState('');
-  const [pinIoT, setPinIoT] = useState('');
+  const [konfirmasiSandiPemilik, setKonfirmasiSandiPemilik] = useState('');
   const [showSandiPemilik, setShowSandiPemilik] = useState(false);
-  const [showPinIoT, setShowPinIoT] = useState(false);
   const [agreePemilik, setAgreePemilik] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -139,43 +132,25 @@ export default function RegisterScreen() {
     }
   };
 
-  const handleAddRoom = () => {
-    setFormError(null);
-    const number = newRoomNumber.trim();
-    const floor = newRoomFloor.trim();
-    const parsedFloor = Number(floor);
-
-    if (!number || !floor) {
-      setFormError('Masukkan nomor kamar dan lantainya terlebih dahulu.');
-      return;
-    }
-    if (!Number.isInteger(parsedFloor) || parsedFloor < 1 || parsedFloor > 3) {
-      setFormError('Nomor lantai harus antara 1 sampai 3.');
-      return;
-    }
-    if (rooms.some((room) => room.number.toLowerCase() === number.toLowerCase())) {
-      setFormError('Nomor kamar tersebut sudah ditambahkan.');
-      return;
-    }
-
-    setRooms((currentRooms) => [...currentRooms, { number, floor }]);
-    setNewRoomNumber('');
-    setNewRoomFloor('');
-  };
-
   // Submit Handler Pemilik
   const handleRegisterPemilik = async () => {
     setFormError(null);
-    if (!namaPemilik.trim() || !waPemilik.trim() || !emailPemilik.trim() || !namaProperti.trim() || !alamatProperti.trim() || !sandiPemilik || !pinIoT) {
+    if (!namaPemilik.trim() || !waPemilik.trim() || !emailPemilik.trim() || !namaProperti.trim() || !alamatProperti.trim() || !jumlahKamar.trim() || !jumlahLantai.trim() || !sandiPemilik || !konfirmasiSandiPemilik) {
       setFormError('Lengkapi semua data pemilik dan properti.');
       return;
     }
-    if (rooms.length === 0) {
-      setFormError('Tambahkan minimal satu kamar sebelum mendaftarkan properti.');
+    const roomCount = Number(jumlahKamar);
+    const floorCount = Number(jumlahLantai);
+    if (!Number.isInteger(roomCount) || roomCount < 1 || roomCount > 1000) {
+      setFormError('Jumlah kamar harus berupa angka antara 1 sampai 1000.');
       return;
     }
-    if (!/^\d{6}$/.test(pinIoT)) {
-      setFormError('PIN Otorisasi IoT & Kas harus terdiri dari 6 angka.');
+    if (!Number.isInteger(floorCount) || floorCount < 1 || floorCount > 100 || floorCount > roomCount) {
+      setFormError('Jumlah lantai harus minimal 1 dan tidak boleh melebihi jumlah kamar.');
+      return;
+    }
+    if (sandiPemilik !== konfirmasiSandiPemilik) {
+      setFormError('Konfirmasi kata sandi tidak cocok.');
       return;
     }
     if (!agreePemilik) {
@@ -198,7 +173,8 @@ export default function RegisterScreen() {
         boardingHouseName: namaProperti,
         propertyAddress: alamatProperti,
         propertyType: tipeKos,
-        rooms,
+        roomCount,
+        floorCount,
       });
       if (result.hasSession) {
         router.replace('/owner-home');
@@ -771,68 +747,26 @@ export default function RegisterScreen() {
                   </View>
                 </View>
 
-                {/* Daftar Nomor Kamar */}
+                {/* Jumlah Kamar dan Lantai */}
                 <View style={styles.inputGroup}>
-                  <View style={styles.roomListHeader}>
-                    <Text style={styles.inputLabel}>
-                      Nomor Kamar dan Lantai <Text style={styles.requiredStar}>*</Text>
-                    </Text>
-                    <Text style={styles.roomCount}>{rooms.length} kamar</Text>
-                  </View>
-                  <Text style={styles.helperText}>
-                    Masukkan nomor kamar dan lantainya satu per satu. Lantai yang tersedia 1 sampai 3.
-                  </Text>
+                  <Text style={styles.inputLabel}>Kapasitas properti kos <Text style={styles.requiredStar}>*</Text></Text>
+                  <Text style={styles.helperText}>Isi total kamar dan jumlah lantai pada properti kos Anda.</Text>
                   <View style={styles.roomInputRow}>
-                    <View style={[styles.inputWrap, styles.roomInputField]}>
-                      <Building2 size={17} color="#94A3B8" style={styles.inputIcon} />
-                      <TextInput
-                        style={styles.textInput}
-                        placeholder="Nomor kamar"
-                        placeholderTextColor="#94A3B8"
-                        value={newRoomNumber}
-                        onChangeText={setNewRoomNumber}
-                        autoCapitalize="characters"
-                      />
+                    <View style={styles.roomInputField}>
+                      <Text style={styles.inputLabel}>Jumlah kamar</Text>
+                      <View style={styles.inputWrap}>
+                        <Building2 size={17} color="#94A3B8" style={styles.inputIcon} />
+                        <TextInput style={styles.textInput} placeholder="Contoh: 12" placeholderTextColor="#94A3B8" value={jumlahKamar} onChangeText={setJumlahKamar} keyboardType="number-pad" maxLength={4} accessibilityLabel="Jumlah kamar" />
+                      </View>
                     </View>
-                    <View style={[styles.inputWrap, styles.roomFloorInput]}>
-                      <MapPin size={17} color="#94A3B8" style={styles.inputIcon} />
-                      <TextInput
-                        style={styles.textInput}
-                        placeholder="Lantai"
-                        placeholderTextColor="#94A3B8"
-                        value={newRoomFloor}
-                        onChangeText={setNewRoomFloor}
-                        keyboardType="number-pad"
-                        maxLength={1}
-                      />
+                    <View style={styles.roomInputField}>
+                      <Text style={styles.inputLabel}>Jumlah lantai</Text>
+                      <View style={styles.inputWrap}>
+                        <MapPin size={17} color="#94A3B8" style={styles.inputIcon} />
+                        <TextInput style={styles.textInput} placeholder="Contoh: 3" placeholderTextColor="#94A3B8" value={jumlahLantai} onChangeText={setJumlahLantai} keyboardType="number-pad" maxLength={3} accessibilityLabel="Jumlah lantai" />
+                      </View>
                     </View>
-                    <TouchableOpacity
-                      style={styles.roomAddButton}
-                      onPress={handleAddRoom}
-                      activeOpacity={0.8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Tambah nomor kamar">
-                      <Plus size={18} color="#FFFFFF" />
-                    </TouchableOpacity>
                   </View>
-                  {rooms.map((room) => (
-                    <View key={room.number} style={styles.roomListItem}>
-                      <Text style={styles.roomListItemText}>
-                        Kamar {room.number} · Lantai {room.floor}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={() =>
-                          setRooms((currentRooms) =>
-                            currentRooms.filter((currentRoom) => currentRoom.number !== room.number)
-                          )
-                        }
-                        activeOpacity={0.7}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Hapus kamar ${room.number}`}>
-                        <X size={17} color="#64748B" />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
                 </View>
 
                 {/* Alamat Lengkap & Kota */}
@@ -858,11 +792,11 @@ export default function RegisterScreen() {
                 </View>
               </View>
 
-              {/* Card 3: Kredensial & Otorisasi IoT */}
+              {/* Card 3: Keamanan Akun */}
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
                   <Lock size={18} color="#2563EB" />
-                  <Text style={styles.sectionTitle}>Kredensial & Otorisasi IoT</Text>
+                  <Text style={styles.sectionTitle}>Keamanan Akun</Text>
                 </View>
 
                 {/* Kata Sandi Pemilik */}
@@ -892,73 +826,19 @@ export default function RegisterScreen() {
                   </View>
                 </View>
 
-                {/* PIN Keamanan Pengelola 6-Digit */}
+                {/* Konfirmasi Kata Sandi */}
                 <View style={styles.inputGroup}>
-                  <View style={styles.labelBetweenRow}>
-                    <Text style={styles.inputLabel}>
-                      PIN Keamanan Pengelola (6 Digit) <Text style={styles.requiredStar}>*</Text>
-                    </Text>
-                    <View style={styles.notifOtomatisPill}>
-                      <ShieldCheck size={11} color="#2563EB" />
-                      <Text style={styles.notifOtomatisText}>Untuk IoT & Kas</Text>
-                    </View>
-                  </View>
+                  <Text style={styles.inputLabel}>Konfirmasi Kata Sandi <Text style={styles.requiredStar}>*</Text></Text>
                   <View style={styles.inputWrap}>
-                    <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
+                    <Key size={18} color="#94A3B8" style={styles.inputIcon} />
                     <TextInput
-                      style={[styles.textInput, { letterSpacing: 4, fontWeight: '700' }]}
-                      placeholder="8 9 2 0 1 1"
+                      style={styles.textInput}
+                      placeholder="Ulangi kata sandi"
                       placeholderTextColor="#94A3B8"
-                      value={pinIoT}
-                      onChangeText={setPinIoT}
-                      keyboardType="numeric"
-                      maxLength={6}
-                      secureTextEntry={!showPinIoT}
+                      value={konfirmasiSandiPemilik}
+                      onChangeText={setKonfirmasiSandiPemilik}
+                      secureTextEntry
                     />
-                    <TouchableOpacity
-                      onPress={() => setShowPinIoT(!showPinIoT)}
-                      style={styles.eyeIconBtn}>
-                      {showPinIoT ? (
-                        <Eye size={18} color="#94A3B8" />
-                      ) : (
-                        <EyeOff size={18} color="#94A3B8" />
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={styles.helperText}>
-                    Wajib dimasukkan saat transfer penarikan dana sewa dan buka darurat Smart Lock.
-                  </Text>
-                </View>
-              </View>
-
-              {/* Card 4: Otomatisasi Unggulan KosSobat */}
-              <View style={styles.highlightSection}>
-                <View style={styles.highlightHeader}>
-                  <Sparkles size={16} color="#2563EB" />
-                  <Text style={styles.highlightTitle}>Otomatisasi Unggulan KosSobat</Text>
-                </View>
-
-                <View style={styles.featureRowCard}>
-                  <View style={styles.featureIconBox}>
-                    <FileCheck2 size={19} color="#2563EB" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.featureTitle}>Kuitansi & Rekonsiliasi Kas QRIS/BCA</Text>
-                    <Text style={styles.featureDesc}>
-                      Verifikasi uang sewa otomatis tanpa perlu cek mutasi manual berkali-kali.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.featureRowCard}>
-                  <View style={styles.featureIconBox}>
-                    <Key size={19} color="#2563EB" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.featureTitle}>Sinkronisasi Tiket Aduan & Kunci IoT</Text>
-                    <Text style={styles.featureDesc}>
-                      Akses Smart Door Lock kamar langsung terintegrasi dengan status pembayaran sewa.
-                    </Text>
                   </View>
                 </View>
               </View>
@@ -1414,7 +1294,7 @@ const styles = StyleSheet.create({
     color: '#2563EB',
   },
 
-  // Room inputs and owner room list
+  // Capacity inputs
   kamarSubLabel: {
     fontSize: 12,
     color: '#64748B',
@@ -1428,44 +1308,6 @@ const styles = StyleSheet.create({
   roomInputField: {
     flex: 1,
   },
-  roomFloorInput: {
-    width: 112,
-  },
-  roomListHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  roomCount: {
-    color: '#2563EB',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  roomAddButton: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#2563EB',
-    borderRadius: 14,
-  },
-  roomListItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  roomListItemText: {
-    color: '#334155',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
   // Tipe Kos Pemilik
   tipeKosRow: {
     flexDirection: 'row',
