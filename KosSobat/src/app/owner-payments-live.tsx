@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { notifyAppEvent } from '../services/notification';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
 type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string };
@@ -81,14 +82,15 @@ export default function OwnerPaymentsScreen() {
     }
     setSaving(true);
     try {
-      const { error: insertError } = await getSupabase().from('invoices').insert({
+      const { data: createdInvoice, error: insertError } = await getSupabase().from('invoices').insert({
         resident_id: selectedResident.id,
         period: period.trim(),
         total: amount,
         due_date: dueDate,
         description: description.trim() || null,
-      });
+      }).select('id').single();
       if (insertError) throw insertError;
+      void notifyAppEvent('invoice_created', createdInvoice.id);
       setSelectedResident(null);
       setTotal('');
       setDescription('');

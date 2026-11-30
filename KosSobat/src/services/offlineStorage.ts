@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSupabase } from './supabase';
+import { notifyAppEvent } from './notification';
 
 const CACHE_PREFIX = 'kossobat:cache:';
 const PAYMENT_QUEUE_PREFIX = 'kossobat:queue:payment-confirmations:';
@@ -83,8 +84,9 @@ async function syncQueuedPayments(): Promise<void> {
         .select('id').eq('invoice_id', payment.invoice_id).eq('resident_id', user.id).limit(1);
       if (lookupError) throw lookupError;
       if (!existing?.length) {
-        const { error: insertError } = await supabase.from('payment_confirmations').insert(payment);
+        const { data: created, error: insertError } = await supabase.from('payment_confirmations').insert(payment).select('id').single();
         if (insertError) throw insertError;
+        void notifyAppEvent('payment_confirmation', created.id);
       }
     } catch (syncError) {
       remaining.push(payment);

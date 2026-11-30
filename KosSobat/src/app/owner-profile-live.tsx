@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { unregisterPushNotificationsAsync } from '../services/notification';
 
 export default function OwnerProfileScreen() {
   const [name, setName] = useState('');
@@ -40,6 +41,7 @@ export default function OwnerProfileScreen() {
 
   const logout = async () => {
     try {
+      await unregisterPushNotificationsAsync();
       const { error: signOutError } = await getSupabase().auth.signOut();
       if (signOutError) throw signOutError;
       router.replace('/');

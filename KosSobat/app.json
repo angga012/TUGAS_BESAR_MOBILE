@@ -1,4 +1,4 @@
-{
+﻿{
     "expo":  {
                  "name":  "KosSobat",
                  "slug":  "KosSobat",
@@ -44,7 +44,8 @@
                                      {
                                          "motionPermission":  "KosSobat memakai gerakan ponsel untuk memperbarui lokasi saat deteksi goyangan diaktifkan."
                                      }
-                                 ]
+                                 ],
+                                 "expo-notifications"
                              ],
                  "experiments":  {
                                      "typedRoutes":  true,

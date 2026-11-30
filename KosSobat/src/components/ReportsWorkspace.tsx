@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { notifyAppEvent } from '../services/notification';
 
 type Role = 'penghuni' | 'pemilik';
 type ReportStatus = 'baru' | 'diproses' | 'selesai';
@@ -93,13 +94,14 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       const { data: resident, error: residentError } = await supabase.from('users').select('property_id').eq('id', auth.user.id).single();
       if (residentError) throw residentError;
       if (!resident.property_id) throw new Error('Akun belum terhubung dengan properti kos.');
-      const { error: insertError } = await supabase.from('maintenance_reports').insert({
+      const { data: createdReport, error: insertError } = await supabase.from('maintenance_reports').insert({
         resident_id: auth.user.id,
         property_id: resident.property_id,
         title: cleanTitle,
         description: cleanDescription,
-      });
+      }).select('id').single();
       if (insertError) throw insertError;
+      void notifyAppEvent('report_created', createdReport.id);
       setTitle('');
       setDescription('');
       await load();
@@ -117,6 +119,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
     try {
       const { error: updateError } = await getSupabase().from('maintenance_reports').update({ status: nextStatus }).eq('id', report.id);
       if (updateError) throw updateError;
+      void notifyAppEvent('report_status', report.id);
       await load();
     } catch (updateError) {
       Alert.alert('Status tidak dapat diperbarui', updateError instanceof Error ? updateError.message : 'Silakan coba lagi.');

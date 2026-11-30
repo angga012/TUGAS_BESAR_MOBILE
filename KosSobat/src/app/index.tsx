@@ -16,8 +16,6 @@ import {
 import React, { useState, useEffect } from "react";
 import { getSupabase } from "../services/supabase";
 import { loginApi, resendSignupConfirmation } from "../services/supabaseAuth";
-import { registerForPushNotificationsAsync } from "../services/notification";
-import { getCurrentLocation } from "../services/location";
 import {
   ActivityIndicator,
   Image,
@@ -30,7 +28,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  AppState,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -85,19 +82,6 @@ export default function LoginScreen() {
     };
     restoreSession();
     return () => { active = false; };
-  }, []);
-
-  // Lifecycle: monitor app state changes
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', nextState => {
-      console.log('AppState changed to', nextState);
-    });
-    return () => subscription.remove();
-  }, []);
-
-  // Izin lokasi diminta dari halaman Lokasi & Sensor, bukan otomatis saat masuk.
-  useEffect(() => {
-    void registerForPushNotificationsAsync();
   }, []);
 
   const handleLogin = async () => {

@@ -29,6 +29,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { unregisterPushNotificationsAsync } from '../services/notification';
 
 type ResidentProfile = {
   id: string;
@@ -106,6 +107,7 @@ export default function ProfileScreen() {
 
   const handleLogout = async () => {
     try {
+      await unregisterPushNotificationsAsync();
       const { error } = await getSupabase().auth.signOut();
       if (error) throw error;
       router.replace('/');

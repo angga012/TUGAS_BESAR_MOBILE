@@ -6,6 +6,7 @@
 
 import { DashboardData } from '../types/api';
 import { getSupabase } from './supabase';
+import { notifyAppEvent } from './notification';
 import { isNetworkError, queuePaymentConfirmation } from './offlineStorage';
 
 /**
@@ -70,8 +71,9 @@ export async function submitPaymentConfirmation(invoiceId: string, paymentMethod
 
   const confirmation = { invoice_id: invoiceId, resident_id: user.id, payment_method: paymentMethod };
   try {
-    const { error } = await supabase.from('payment_confirmations').insert(confirmation);
+    const { data: created, error } = await supabase.from('payment_confirmations').insert(confirmation).select('id').single();
     if (error) throw error;
+    void notifyAppEvent('payment_confirmation', created.id);
     return { success: true, queued: false, message: 'Konfirmasi pembayaran berhasil dikirim.' };
   } catch (error) {
     if (!isNetworkError(error)) throw error;

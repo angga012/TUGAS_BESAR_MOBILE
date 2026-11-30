@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { notifyAppEvent } from '../services/notification';
 
 type Announcement = {
   id: string;
@@ -78,13 +79,14 @@ export default function AnnouncementsScreen() {
       if (!auth.user) throw new Error('Silakan masuk sebagai pemilik untuk menerbitkan pengumuman.');
       const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', auth.user.id).single();
       if (propertyError) throw propertyError;
-      const { error: insertError } = await supabase.from('announcements').insert({
+      const { data: createdAnnouncement, error: insertError } = await supabase.from('announcements').insert({
         category,
         title: cleanTitle,
         content: cleanContent,
         property_id: property.id,
-      });
+      }).select('id').single();
       if (insertError) throw insertError;
+      void notifyAppEvent('announcement_created', createdAnnouncement.id);
       setTitle('');
       setContent('');
       await loadAnnouncements();

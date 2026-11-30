@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ArrowLeft, Building2, Home, Mail, MapPin, MessageSquare, Phone, RefreshCw, User } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
@@ -66,7 +66,7 @@ export default function OwnerRoomsScreen() {
           <Text style={styles.sub}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text>
           <Text style={styles.residentDetail}>{resident.activity_status === 'mahasiswa' ? 'Mahasiswa' : resident.activity_status === 'karyawan' ? 'Karyawan' : 'Status belum diisi'}{resident.institution ? ` · ${resident.institution}` : ''}</Text>
           <View style={styles.residentContact}><Mail size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.email || 'Email belum diisi'}</Text></View>
-          <View style={styles.residentContact}><Phone size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.phone || 'Nomor telepon belum diisi'}</Text></View>
+          <TouchableOpacity style={styles.residentContact} disabled={!resident.phone} onPress={() => resident.phone && void Linking.openURL('tel:' + resident.phone.replace(/[^+0-9]/g, ''))} accessibilityRole="button" accessibilityLabel={'Telepon ' + resident.full_name}><Phone size={13} color={resident.phone ? "#2563EB" : "#64748B"}/><Text style={styles.residentDetail}>{resident.phone || 'Nomor telepon belum diisi'}{resident.phone ? ' | Tekan untuk menelepon' : ''}</Text></TouchableOpacity>
           <View style={styles.residentContact}><MapPin size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.origin_address || 'Alamat asal belum diisi'}</Text></View>
         </View>
       </View>)}
