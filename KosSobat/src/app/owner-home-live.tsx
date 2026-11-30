@@ -1,101 +1,249 @@
 import { router } from 'expo-router';
-import { Bell, Building2, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
+import { Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
 type Property = { id: string; name: string; address: string; type: string; room_count: number; floor_count: number };
 
+const QUICK_ACTIONS = [
+  { title: 'Penghuni', description: 'Kelola data penghuni', icon: Users, color: '#2563EB', background: '#EFF6FF', route: '/owner-rooms' },
+  { title: 'Laporan', description: 'Lihat laporan masuk', icon: ClipboardList, color: '#DC2626', background: '#FEF2F2', route: '/owner-reports' },
+  { title: 'Tagihan', description: 'Atur tagihan kos', icon: Receipt, color: '#15803D', background: '#ECFDF5', route: '/owner-payments' },
+  { title: 'Pengumuman', description: 'Info untuk penghuni', icon: Megaphone, color: '#7C3AED', background: '#F5F3FF', route: '/announcements' },
+] as const;
+
 export default function OwnerHomeScreen() {
   const [ownerName, setOwnerName] = useState('');
   const [property, setProperty] = useState<Property | null>(null);
+  const [totalIncome, setTotalIncome] = useState(0);
+  const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (refresh = false) => {
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       const supabase = getSupabase();
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
-      setOwnerName(auth.user.user_metadata?.name ?? auth.user.email ?? 'Pemilik');
-      const { data, error: propertyError } = await supabase.from('properties').select('id, name, address, type, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
+      const fullName = auth.user.user_metadata?.name ?? auth.user.email?.split('@')[0] ?? 'Pemilik';
+      setOwnerName(fullName);
+      const { data, error: propertyError } = await supabase.from('properties')
+        .select('id, name, address, type, room_count, floor_count')
+        .eq('owner_id', auth.user.id).maybeSingle();
       if (propertyError) throw propertyError;
       setProperty(data);
+      if (!data) {
+        setTotalIncome(0);
+        setPaidInvoiceCount(0);
+      } else {
+        const { data: residents, error: residentsError } = await supabase.from('resident_details')
+          .select('id').eq('property_id', data.id);
+        if (residentsError) throw residentsError;
+        const residentIds = (residents ?? []).map((resident) => resident.id);
+        if (!residentIds.length) {
+          setTotalIncome(0);
+          setPaidInvoiceCount(0);
+        } else {
+          const { data: paidInvoices, error: invoicesError } = await supabase.from('invoices')
+            .select('total').eq('status', 'paid').in('resident_id', residentIds);
+          if (invoicesError) throw invoicesError;
+          const paid = paidInvoices ?? [];
+          setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
+          setPaidInvoiceCount(paid.length);
+        }
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Data properti gagal dimuat.');
-    } finally { setLoading(false); }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
-  return <SafeAreaView style={styles.safe}>
-    <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-    <View style={styles.header}>
-      <View style={styles.brand}><Building2 color="#FFFFFF" size={20} /></View>
-      <View style={{ flex: 1 }}><Text style={styles.heading}>Beranda Pemilik</Text><Text style={styles.muted}>{ownerName}</Text></View>
-      <TouchableOpacity style={styles.icon} onPress={() => router.push('/announcements')} accessibilityRole="button" accessibilityLabel="Notifikasi">
-        <Bell size={20} color="#0F172A" />
-      </TouchableOpacity>
-    </View>
-    <ScrollView contentContainerStyle={styles.content}>
-      {loading ? <ActivityIndicator size="large" color="#2563EB" /> : error ? <View style={styles.empty}><Text style={styles.title}>Data belum dapat dimuat</Text><Text style={styles.muted}>{error}</Text><TouchableOpacity style={styles.button} onPress={load}><RefreshCw size={15} color="#FFFFFF"/><Text style={styles.buttonText}>Coba lagi</Text></TouchableOpacity></View> : property ? <>
-        <View style={styles.card}>
-          <View style={styles.row}><Building2 size={20} color="#2563EB"/><Text style={styles.title}>{property.name}</Text></View>
-          <Text style={styles.muted}>{property.address}</Text>
-          <Text style={styles.tag}>{property.type}</Text>
+  const firstName = ownerName.trim().split(/\s+/)[0] || 'Pemilik';
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <View style={styles.header}>
+        <View style={styles.brand}><Building2 color="#FFFFFF" size={20} /></View>
+        <View style={styles.headerText}>
+          <Text style={styles.headerEyebrow}>KOSSOBAT · PENGELOLA</Text>
+          <Text style={styles.heading}>Beranda</Text>
         </View>
-        <View style={styles.card}>
-          <View style={styles.row}><DoorOpen size={19} color="#2563EB"/><Text style={styles.title}>Unit terdaftar</Text></View>
-          <Text style={styles.count}>{property.room_count}</Text>
-          <Text style={styles.muted}>{property.floor_count} lantai</Text>
-        </View>
-      </> : <View style={styles.empty}><Building2 size={28} color="#94A3B8"/><Text style={styles.title}>Properti belum tersedia</Text><Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text></View>}
-      <View style={styles.links}>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-rooms')}><Users size={18} color="#2563EB"/><Text style={styles.linkText}>Penghuni</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-reports')}><ClipboardList size={18} color="#DC2626"/><Text style={styles.linkText}>Laporan</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/owner-payments')}><Receipt size={18} color="#15803D"/><Text style={styles.linkText}>Tagihan</Text></TouchableOpacity>
-        <TouchableOpacity style={styles.link} onPress={() => router.push('/announcements')}><Megaphone size={18} color="#2563EB"/><Text style={styles.linkText}>Pengumuman</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/announcements')} accessibilityRole="button" accessibilityLabel="Notifikasi">
+          <Bell size={20} color="#0F172A" />
+        </TouchableOpacity>
       </View>
-    </ScrollView>
-    <View style={styles.bottomNav}>
-      <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Home aktif">
-        <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Home</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Chat">
-        <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Chat</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
-        <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
-      </TouchableOpacity>
-    </View>
-  </SafeAreaView>;
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={['#2563EB']} tintColor="#2563EB" />}
+      >
+        {loading ? (
+          <View style={styles.stateCard}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat ringkasan kos...</Text></View>
+        ) : error ? (
+          <View style={styles.stateCard}>
+            <RefreshCw size={26} color="#DC2626" />
+            <Text style={styles.cardTitle}>Data belum dapat dimuat</Text>
+            <Text style={styles.muted}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
+          </View>
+        ) : property ? (
+          <>
+            <View style={styles.welcome}>
+              <View style={styles.welcomeTop}>
+                <View>
+                  <Text style={styles.welcomeEyebrow}>SELAMAT DATANG</Text>
+                  <Text style={styles.welcomeTitle}>{firstName}!</Text>
+                </View>
+                <View style={styles.welcomeIcon}><Home size={21} color="#FFFFFF" /></View>
+              </View>
+              <Text style={styles.welcomeText}>Pantau aktivitas dan kebutuhan kosmu dari satu tempat.</Text>
+            </View>
+
+            <View style={styles.incomeCard}>
+              <View style={styles.incomeTopRow}>
+                <View style={styles.incomeHeaderLeft}>
+                  <View style={styles.incomeIcon}><Receipt size={18} color="#FFFFFF" /></View>
+                  <View style={styles.incomeLabelWrap}>
+                    <Text style={styles.incomeEyebrow}>PEMASUKAN</Text>
+                    <Text style={styles.incomeLabel}>Pembayaran penghuni</Text>
+                  </View>
+                </View>
+                <View style={styles.paidBadge}>
+                  <CheckCircle2 size={12} color="#15803D" />
+                  <Text style={styles.paidBadgeText}>{paidInvoiceCount} lunas</Text>
+                </View>
+              </View>
+              <View style={styles.incomeBottomRow}>
+                <View style={styles.incomeAmountWrap}>
+                  <Text style={styles.incomeCaption}>Total pemasukan</Text>
+                  <Text style={styles.incomeAmount}>Rp {totalIncome.toLocaleString('id-ID')}</Text>
+                </View>
+                <TouchableOpacity style={styles.incomeDetailButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
+                  <Text style={styles.incomeDetailText}>Lihat Detail</Text>
+                  <ChevronRight size={15} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.statsRow}>
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: '#EFF6FF' }]}><DoorOpen size={18} color="#2563EB" /></View>
+                <Text style={styles.statValue}>{property.room_count}</Text>
+                <Text style={styles.statLabel}>Kamar terdaftar</Text>
+              </View>
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: '#F5F3FF' }]}><Building2 size={18} color="#7C3AED" /></View>
+                <Text style={styles.statValue}>{property.floor_count}</Text>
+                <Text style={styles.statLabel}>Lantai</Text>
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <View><Text style={styles.sectionTitle}>Menu utama</Text><Text style={styles.sectionCaption}>Kelola kegiatan kos</Text></View>
+              </View>
+              <View style={styles.quickGrid}>
+                {QUICK_ACTIONS.map(({ title, description, icon: Icon, color, background, route }) => (
+                  <TouchableOpacity key={title} style={styles.quickCard} activeOpacity={0.75} onPress={() => router.push(route)}>
+                    <View style={[styles.quickIcon, { backgroundColor: background }]}><Icon size={20} color={color} /></View>
+                    <Text style={styles.quickTitle}>{title}</Text>
+                    <Text style={styles.quickDescription}>{description}</Text>
+                    <ChevronRight size={16} color="#94A3B8" style={styles.quickChevron} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+</>
+        ) : (
+          <View style={styles.stateCard}>
+            <Building2 size={30} color="#94A3B8" />
+            <Text style={styles.cardTitle}>Properti belum tersedia</Text>
+            <Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text>
+          </View>
+        )}
+        <View style={{ height: 14 }} />
+      </ScrollView>
+
+      <View style={styles.bottomNav}>
+        <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Beranda aktif">
+          <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Chat">
+          <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Chat</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
+          <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
-  brand: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#1E40AF', alignItems: 'center', justifyContent: 'center' },
-  heading: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  muted: { fontSize: 12, lineHeight: 18, color: '#64748B' },
-  icon: { padding: 10 },
-  content: { padding: 16, paddingBottom: 24, gap: 12 },
-  card: { backgroundColor: '#FFFFFF', padding: 18, borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  title: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  tag: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: '#EFF6FF', color: '#1D4ED8', fontSize: 11, fontWeight: '700' },
-  count: { fontSize: 32, fontWeight: '900', color: '#1E40AF' },
-  empty: { minHeight: 180, justifyContent: 'center', alignItems: 'center', gap: 10, padding: 20, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0' },
-  button: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 10, backgroundColor: '#2563EB' },
-  buttonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  link: { width: '48%', minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 9, padding: 14, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  linkText: { fontSize: 12, fontWeight: '700', color: '#334155' },
-  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
-  navItem: { minWidth: 64, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  navLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
+  header: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
+  brand: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#1E40AF', alignItems: 'center', justifyContent: 'center' },
+  headerText: { flex: 1, gap: 2 },
+  headerEyebrow: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#64748B' },
+  heading: { fontSize: 18, fontWeight: '900', color: '#0F172A' },
+  headerButton: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
+  content: { flexGrow: 1, padding: 16, paddingBottom: 20, gap: 14 },
+  welcome: { padding: 18, borderRadius: 20, backgroundColor: '#1E40AF' },
+  welcomeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  welcomeEyebrow: { color: '#BFDBFE', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  welcomeTitle: { marginTop: 3, color: '#FFFFFF', fontSize: 24, fontWeight: '900' },
+  welcomeIcon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.16)' },
+  welcomeText: { maxWidth: 260, marginTop: 10, color: '#DBEAFE', fontSize: 12, lineHeight: 18 },
+  incomeCard: { padding: 16, borderRadius: 20, backgroundColor: '#EEF4FF', borderWidth: 1, borderColor: '#CFE0FC', gap: 14 },
+  incomeTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  incomeHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  incomeIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#2563EB' },
+  incomeLabelWrap: { flex: 1, gap: 3 },
+  incomeEyebrow: { color: '#2563EB', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  incomeLabel: { color: '#0F172A', fontSize: 14, fontWeight: '800' },
+  paidBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, backgroundColor: '#DCFCE7' },
+  paidBadgeText: { color: '#15803D', fontSize: 10, fontWeight: '800' },
+  incomeBottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 8 },
+  incomeAmountWrap: { flex: 1 },
+  incomeCaption: { marginBottom: 2, color: '#64748B', fontSize: 11 },
+  incomeAmount: { color: '#0F172A', fontSize: 22, fontWeight: '900' },
+  incomeDetailButton: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: '#2563EB' },
+  incomeDetailText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  statsRow: { flexDirection: 'row', gap: 12 },
+  statCard: { flex: 1, minHeight: 126, justifyContent: 'center', padding: 14, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  statIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  statValue: { marginTop: 8, color: '#0F172A', fontSize: 23, fontWeight: '900' },
+  statLabel: { marginTop: 1, color: '#64748B', fontSize: 11, fontWeight: '600' },
+  section: { gap: 10 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { color: '#0F172A', fontSize: 16, fontWeight: '900' },
+  sectionCaption: { marginTop: 2, color: '#64748B', fontSize: 11 },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  quickCard: { width: '48.5%', minHeight: 130, padding: 13, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  quickIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  quickTitle: { marginTop: 10, color: '#0F172A', fontSize: 13, fontWeight: '800' },
+  quickDescription: { marginTop: 3, paddingRight: 12, color: '#64748B', fontSize: 10, lineHeight: 15 },
+  quickChevron: { position: 'absolute', right: 11, top: 12 },
+  stateCard: { minHeight: 220, justifyContent: 'center', alignItems: 'center', gap: 11, padding: 22, borderRadius: 17, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  cardTitle: { color: '#0F172A', fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  muted: { color: '#64748B', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  retryButton: { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 10, backgroundColor: '#2563EB' },
+  retryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 14, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  navItem: { minWidth: 68, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  navLabel: { color: '#64748B', fontSize: 10, fontWeight: '600' },
   navLabelActive: { color: '#2563EB', fontWeight: '800' },
 });
