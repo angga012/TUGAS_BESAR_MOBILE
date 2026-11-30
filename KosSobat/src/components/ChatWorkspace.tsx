@@ -171,6 +171,16 @@ export function ChatWorkspace({ role }: { role: Role }) {
     };
   }, [loadMessages, supabase, userId]);
 
+  // Polling keeps conversations updated when the table is not yet added to
+  // Supabase Realtime publication (or a realtime subscription drops).
+  useEffect(() => {
+    if (!userId) return;
+    const timer = setInterval(() => {
+      void loadMessages();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [loadMessages, userId]);
+
   useEffect(() => {
     if (messages.length > 0) scrollRef.current?.scrollToEnd({ animated: true });
   }, [messages]);

@@ -1308,6 +1308,9 @@ const styles = StyleSheet.create({
   roomInputField: {
     flex: 1,
   },
+  roomFloorInput: {
+    width: 112,
+  },
   // Tipe Kos Pemilik
   tipeKosRow: {
     flexDirection: 'row',
