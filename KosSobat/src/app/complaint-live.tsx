@@ -7,7 +7,7 @@ export default function ComplaintScreen() {
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
     <View style={styles.header}>
-      <TouchableOpacity style={styles.icon} onPress={() => router.back()}><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
+      <TouchableOpacity style={styles.icon} onPress={() => router.canGoBack() ? router.back() : router.replace('/home')}><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
       <Text style={styles.heading}>Laporan Kerusakan</Text>
       <View style={{ width: 40 }} />
     </View>

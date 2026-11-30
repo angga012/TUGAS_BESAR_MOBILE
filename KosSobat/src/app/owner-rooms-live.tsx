@@ -60,7 +60,7 @@ export default function OwnerRoomsScreen() {
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
     <View style={styles.header}>
-      <TouchableOpacity style={styles.iconButton} onPress={() => router.back()}><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
+      <TouchableOpacity style={styles.iconButton} onPress={() => router.canGoBack() ? router.back() : router.replace('/owner-home')}><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
       <View style={{ flex: 1 }}><Text style={styles.heading}>Data Kamar</Text><Text style={styles.sub}>{propertyName || 'Properti akun pemilik'}</Text></View>
       <TouchableOpacity style={styles.iconButton} onPress={load}><RefreshCw size={17} color="#2563EB" /></TouchableOpacity>
     </View>

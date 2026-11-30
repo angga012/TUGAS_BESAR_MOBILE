@@ -49,7 +49,7 @@ export default function OwnerProfileScreen() {
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
     <View style={styles.header}>
-      <TouchableOpacity style={styles.icon} onPress={() => router.back()}><ArrowLeft size={19} color="#0F172A" /></TouchableOpacity>
+      <TouchableOpacity style={styles.icon} onPress={() => router.canGoBack() ? router.back() : router.replace('/owner-home')}><ArrowLeft size={19} color="#0F172A" /></TouchableOpacity>
       <Text style={styles.headerTitle}>Profil Pemilik</Text>
       <View style={{ width: 40 }} />
     </View>

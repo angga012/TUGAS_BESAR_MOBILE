@@ -214,7 +214,7 @@ export default function RegisterScreen() {
             <TouchableOpacity
               style={styles.circleBtn}
               activeOpacity={0.7}
-              onPress={() => router.back()}>
+              onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
               <ArrowLeft size={19} color="#0F172A" />
             </TouchableOpacity>
 
