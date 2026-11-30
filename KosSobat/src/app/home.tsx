@@ -32,7 +32,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKostDashboard } from '../hooks/useKostDashboard';
 
 export default function BerandaPenghuniScreen() {
-  const { data, isLoading, isRefreshing, error, refetch, onRefresh } = useKostDashboard();
+  const { data, isLoading, isRefreshing, error, refetch, onRefresh, isOffline, offlineSavedAt } = useKostDashboard();
 
   const formatRupiah = (value?: number) => {
     if (typeof value !== 'number') return 'Rp 0';
@@ -70,6 +70,7 @@ export default function BerandaPenghuniScreen() {
             tintColor="#2563EB"
           />
         }>
+        {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Mode offline - menampilkan data terakhir tersimpan{offlineSavedAt ? ` (${new Date(offlineSavedAt).toLocaleString('id-ID')})` : ''}</Text></View> : null}
         {isLoading && !data ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#2563EB" />
@@ -410,6 +411,8 @@ const styles = StyleSheet.create({
     gap: 16,
   },
 
+  offlineBanner: { padding: 12, borderRadius: 12, backgroundColor: '#FEF3C7' },
+  offlineText: { color: '#92400E', fontSize: 12, lineHeight: 17 },
   // Loading & Error States (Poin 1: REST API & Async)
   loadingContainer: {
     alignItems: 'center',

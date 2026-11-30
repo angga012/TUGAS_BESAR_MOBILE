@@ -1,7 +1,8 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
+import { syncQueuedPaymentConfirmations } from '../services/offlineStorage';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -10,6 +11,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     SplashScreen.hideAsync();
+    const syncPending = () => {
+      if (AppState.currentState === 'active') {
+        void syncQueuedPaymentConfirmations().catch((error) => console.warn('Sinkronisasi pembayaran tertunda:', error));
+      }
+    };
+    syncPending();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncPending();
+    });
+    const timer = setInterval(syncPending, 30000);
+    return () => { subscription.remove(); clearInterval(timer); };
   }, []);
 
   return (
@@ -28,6 +40,7 @@ export default function RootLayout() {
         <Stack.Screen name="owner-home" options={{ headerShown: false }} />
         <Stack.Screen name="owner-rooms" options={{ headerShown: false }} />
         <Stack.Screen name="owner-reports" options={{ headerShown: false }} />
+        <Stack.Screen name="owner-payments" options={{ headerShown: false }} />
         <Stack.Screen name="owner-forum" options={{ headerShown: false }} />
         <Stack.Screen name="owner-profile" options={{ headerShown: false }} />
       </Stack>

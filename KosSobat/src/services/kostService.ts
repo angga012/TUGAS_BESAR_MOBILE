@@ -6,6 +6,7 @@
 
 import { DashboardData } from '../types/api';
 import { getSupabase } from './supabase';
+import { isNetworkError, queuePaymentConfirmation } from './offlineStorage';
 
 /**
  * Mengambil data ringkasan dashboard penghuni.
@@ -61,16 +62,20 @@ export async function getDashboardData(): Promise<DashboardData> {
 
 export async function submitPaymentConfirmation(invoiceId: string, paymentMethod: string) {
   const supabase = getSupabase();
-  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const authResult = await (supabase.auth.getSession?.() ?? supabase.auth.getUser());
+  const { data: authData, error: authError } = authResult;
   if (authError) throw authError;
-  if (!authData.user) throw new Error('Silakan masuk sebelum mengirim konfirmasi pembayaran.');
+  const user = 'session' in authData ? authData.session?.user : authData.user;
+  if (!user) throw new Error('Silakan masuk sebelum mengirim konfirmasi pembayaran.');
 
-  const { error } = await supabase.from('payment_confirmations').insert({
-    invoice_id: invoiceId,
-    resident_id: authData.user.id,
-    payment_method: paymentMethod,
-  });
-  if (error) throw error;
-  return { success: true, message: 'Konfirmasi pembayaran berhasil dikirim.' };
+  const confirmation = { invoice_id: invoiceId, resident_id: user.id, payment_method: paymentMethod };
+  try {
+    const { error } = await supabase.from('payment_confirmations').insert(confirmation);
+    if (error) throw error;
+    return { success: true, queued: false, message: 'Konfirmasi pembayaran berhasil dikirim.' };
+  } catch (error) {
+    if (!isNetworkError(error)) throw error;
+    await queuePaymentConfirmation(confirmation);
+    return { success: true, queued: true, message: 'Konfirmasi disimpan di perangkat dan menunggu koneksi.' };
+  }
 }
-
