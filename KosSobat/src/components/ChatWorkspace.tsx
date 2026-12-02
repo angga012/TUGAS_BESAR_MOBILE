@@ -35,7 +35,7 @@ interface ChatMessage {
 }
 
 export function ChatWorkspace({ role }: { role: Role }) {
-  const [mode, setMode] = useState<ChatMode>('grup');
+  const [mode, setMode] = useState<ChatMode>(role === 'pemilik' ? 'personal' : 'grup');
   const [userId, setUserId] = useState<string | null>(null);
   const [myName, setMyName] = useState('');
   const [members, setMembers] = useState<ChatMember[]>([]);
@@ -47,6 +47,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const newestIncomingMessageId = useRef<string | null>(null);
 
   const supabase = useMemo(() => getSupabase(), []);
   const contactRole: Role = role === 'penghuni' ? 'pemilik' : 'penghuni';
@@ -78,6 +79,20 @@ export function ChatWorkspace({ role }: { role: Role }) {
           throw new Error('Data profil atau peran akun tidak cocok. Keluar lalu masuk kembali.');
         }
 
+        let latestSenderId: string | null = null;
+        if (role === 'pemilik') {
+          const { data: latestMessage, error: latestMessageError } = await supabase
+            .from('chat_messages')
+            .select('id, sender_id')
+            .eq('recipient_id', authData.user.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (latestMessageError) throw latestMessageError;
+          latestSenderId = latestMessage?.sender_id ?? null;
+          newestIncomingMessageId.current = latestMessage?.id ?? null;
+        }
+
         if (!isActive) return;
         setUserId(authData.user.id);
         setMyName(myProfileResult.data.full_name);
@@ -85,10 +100,13 @@ export function ChatWorkspace({ role }: { role: Role }) {
         const availableContacts = availableMembers.filter((member) => member.role === contactRole);
         setMembers(availableMembers);
         setContacts(availableContacts);
+        const defaultContactId = latestSenderId && availableContacts.some((contact) => contact.id === latestSenderId)
+          ? latestSenderId
+          : availableContacts[0]?.id ?? null;
         setSelectedContactId((current) =>
           current && availableContacts.some((contact) => contact.id === current)
             ? current
-            : availableContacts[0]?.id ?? null,
+            : defaultContactId,
         );
       } catch (loadError) {
         if (isActive) setError(loadError instanceof Error ? loadError.message : 'Gagal memuat data chat.');
@@ -157,11 +175,35 @@ export function ChatWorkspace({ role }: { role: Role }) {
     void loadMessages(true);
   }, [loadMessages]);
 
+  const loadLatestIncomingMessage = useCallback(async () => {
+    if (role !== 'pemilik' || !userId) return;
+    try {
+      const { data: latestMessage, error: queryError } = await supabase
+        .from('chat_messages')
+        .select('id, sender_id')
+        .eq('recipient_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (queryError) throw queryError;
+      if (!latestMessage || newestIncomingMessageId.current === latestMessage.id) return;
+
+      newestIncomingMessageId.current = latestMessage.id;
+      if (contacts.some((contact) => contact.id === latestMessage.sender_id)) {
+        setSelectedContactId(latestMessage.sender_id);
+        setMode('personal');
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Pesan masuk gagal dimuat.');
+    }
+  }, [contacts, role, supabase, userId]);
+
   useEffect(() => {
     if (!userId) return;
     const channel = supabase
       .channel(`chat-messages-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, () => {
+        void loadLatestIncomingMessage();
         void loadMessages();
       })
       .subscribe();
@@ -169,17 +211,18 @@ export function ChatWorkspace({ role }: { role: Role }) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadMessages, supabase, userId]);
+  }, [loadLatestIncomingMessage, loadMessages, supabase, userId]);
 
   // Polling keeps conversations updated when the table is not yet added to
   // Supabase Realtime publication (or a realtime subscription drops).
   useEffect(() => {
     if (!userId) return;
     const timer = setInterval(() => {
+      void loadLatestIncomingMessage();
       void loadMessages();
     }, 5000);
     return () => clearInterval(timer);
-  }, [loadMessages, userId]);
+  }, [loadLatestIncomingMessage, loadMessages, userId]);
 
   useEffect(() => {
     if (messages.length > 0) scrollRef.current?.scrollToEnd({ animated: true });
@@ -332,6 +375,9 @@ export function ChatWorkspace({ role }: { role: Role }) {
             value={draft}
             onChangeText={setDraft}
             multiline
+            submitBehavior="submit"
+            enterKeyHint="send"
+            onSubmitEditing={() => void sendMessage()}
             maxLength={4000}
           />
           <TouchableOpacity
