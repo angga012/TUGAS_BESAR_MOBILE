@@ -41,6 +41,7 @@ export type Database = {
         id: string;
         email: string;
         full_name: string;
+        origin_address: string | null;
         phone: string | null;
         role: 'penghuni' | 'pemilik';
         activity_status: 'mahasiswa' | 'karyawan' | null;

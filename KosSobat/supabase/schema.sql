@@ -47,6 +47,7 @@ create table if not exists public.users (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null unique,
   full_name text not null,
+  origin_address text,
   phone text,
   role text not null check (role in ('penghuni', 'pemilik')),
   activity_status text check (activity_status in ('mahasiswa', 'karyawan')),
@@ -57,16 +58,18 @@ create table if not exists public.users (
   property_id uuid references public.properties(id) on delete set null,
   created_at timestamptz not null default now()
 );
+alter table public.users add column if not exists origin_address text;
 
 -- Isi juga akun yang sudah terdaftar sebelum tabel users ditambahkan.
 insert into public.users (
-  id, email, full_name, phone, role, activity_status, institution,
+  id, email, full_name, origin_address, phone, role, activity_status, institution,
   room, floor, boarding_house_name, property_id
 )
 select
   p.id,
   a.email,
   p.name,
+  a.raw_user_meta_data ->> 'origin_address',
   p.phone,
   p.role,
   a.raw_user_meta_data ->> 'activity_status',
@@ -130,6 +133,35 @@ join auth.users a on a.id = u.id
 where u.role = 'penghuni' and u.property_id is not null
 on conflict (id) do nothing;
 
+create or replace function public.sync_resident_directory_details()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.users
+  set origin_address = new.origin_address,
+      institution = new.institution
+  where id = new.id and role = 'penghuni';
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_resident_directory_details on public.resident_details;
+create trigger sync_resident_directory_details
+  after insert or update on public.resident_details
+  for each row execute function public.sync_resident_directory_details();
+
+update public.users u
+set origin_address = coalesce(rd.origin_address, a.raw_user_meta_data ->> 'origin_address', u.origin_address),
+    institution = coalesce(u.institution, rd.institution, a.raw_user_meta_data ->> 'institution')
+from auth.users a
+left join public.resident_details rd on rd.id = a.id
+where u.id = a.id
+  and u.role = 'penghuni'
+  and (u.origin_address is null or u.institution is null);
+
 create table if not exists public.invoices (
   id uuid primary key default gen_random_uuid(),
   resident_id uuid not null references public.profiles(id) on delete cascade,
@@ -170,6 +202,8 @@ alter table public.users enable row level security;
 alter table public.resident_details enable row level security;
 revoke all on public.users from anon, authenticated;
 grant select (id, full_name, role, room, boarding_house_name, property_id) on public.users to authenticated;
+revoke select (origin_address, institution) on public.users from anon;
+grant select (origin_address, institution) on public.users to authenticated;
 revoke all on public.resident_details from anon, authenticated;
 grant select on public.resident_details to authenticated;
 
@@ -291,12 +325,13 @@ begin
   end if;
 
   insert into public.users (
-    id, email, full_name, phone, role, activity_status, institution,
+    id, email, full_name, origin_address, phone, role, activity_status, institution,
     room, floor, boarding_house_name, property_id
   ) values (
     new.id,
     new.email,
     coalesce(new.raw_user_meta_data ->> 'name', split_part(new.email, '@', 1)),
+    new.raw_user_meta_data ->> 'origin_address',
     new.raw_user_meta_data ->> 'phone',
     coalesce(new.raw_user_meta_data ->> 'role', 'penghuni'),
     new.raw_user_meta_data ->> 'activity_status',
