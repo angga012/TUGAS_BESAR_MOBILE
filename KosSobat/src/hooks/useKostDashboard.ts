@@ -1,7 +1,8 @@
 /**
  * Memuat data beranda secara asynchronous dan memakai salinan lokal saat jaringan tidak tersedia.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { getDashboardData } from '../services/kostService';
 import { getSupabase } from '../services/supabase';
 import { isNetworkError, readOfflineCache, writeOfflineCache } from '../services/offlineStorage';
@@ -55,7 +56,9 @@ export function useKostDashboard() {
     }
   }, []);
 
-  useEffect(() => { void loadData(); }, [loadData]);
+  useFocusEffect(useCallback(() => {
+    void loadData();
+  }, [loadData]));
   const onRefresh = useCallback(() => { void loadData(true); }, [loadData]);
 
   return {
