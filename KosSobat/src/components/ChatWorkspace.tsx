@@ -35,7 +35,7 @@ interface ChatMessage {
 }
 
 export function ChatWorkspace({ role }: { role: Role }) {
-  const [mode, setMode] = useState<ChatMode>('grup');
+  const [mode, setMode] = useState<ChatMode>(role === 'pemilik' ? 'personal' : 'grup');
   const [userId, setUserId] = useState<string | null>(null);
   const [myName, setMyName] = useState('');
   const [members, setMembers] = useState<ChatMember[]>([]);
@@ -47,12 +47,13 @@ export function ChatWorkspace({ role }: { role: Role }) {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const newestIncomingMessageId = useRef<string | null>(null);
 
   const supabase = useMemo(() => getSupabase(), []);
   const contactRole: Role = role === 'penghuni' ? 'pemilik' : 'penghuni';
   const selectedContact = contacts.find((contact) => contact.id === selectedContactId) ?? null;
-  const memberNames = useMemo(
-    () => new Map(members.map((member) => [member.id, member.full_name])),
+  const memberById = useMemo(
+    () => new Map(members.map((member) => [member.id, member])),
     [members],
   );
 
@@ -78,6 +79,20 @@ export function ChatWorkspace({ role }: { role: Role }) {
           throw new Error('Data profil atau peran akun tidak cocok. Keluar lalu masuk kembali.');
         }
 
+        let latestSenderId: string | null = null;
+        if (role === 'pemilik') {
+          const { data: latestMessage, error: latestMessageError } = await supabase
+            .from('chat_messages')
+            .select('id, sender_id')
+            .eq('recipient_id', authData.user.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (latestMessageError) throw latestMessageError;
+          latestSenderId = latestMessage?.sender_id ?? null;
+          newestIncomingMessageId.current = latestMessage?.id ?? null;
+        }
+
         if (!isActive) return;
         setUserId(authData.user.id);
         setMyName(myProfileResult.data.full_name);
@@ -85,10 +100,13 @@ export function ChatWorkspace({ role }: { role: Role }) {
         const availableContacts = availableMembers.filter((member) => member.role === contactRole);
         setMembers(availableMembers);
         setContacts(availableContacts);
+        const defaultContactId = latestSenderId && availableContacts.some((contact) => contact.id === latestSenderId)
+          ? latestSenderId
+          : availableContacts[0]?.id ?? null;
         setSelectedContactId((current) =>
           current && availableContacts.some((contact) => contact.id === current)
             ? current
-            : availableContacts[0]?.id ?? null,
+            : defaultContactId,
         );
       } catch (loadError) {
         if (isActive) setError(loadError instanceof Error ? loadError.message : 'Gagal memuat data chat.');
@@ -157,11 +175,35 @@ export function ChatWorkspace({ role }: { role: Role }) {
     void loadMessages(true);
   }, [loadMessages]);
 
+  const loadLatestIncomingMessage = useCallback(async () => {
+    if (role !== 'pemilik' || !userId) return;
+    try {
+      const { data: latestMessage, error: queryError } = await supabase
+        .from('chat_messages')
+        .select('id, sender_id')
+        .eq('recipient_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (queryError) throw queryError;
+      if (!latestMessage || newestIncomingMessageId.current === latestMessage.id) return;
+
+      newestIncomingMessageId.current = latestMessage.id;
+      if (contacts.some((contact) => contact.id === latestMessage.sender_id)) {
+        setSelectedContactId(latestMessage.sender_id);
+        setMode('personal');
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Pesan masuk gagal dimuat.');
+    }
+  }, [contacts, role, supabase, userId]);
+
   useEffect(() => {
     if (!userId) return;
     const channel = supabase
       .channel(`chat-messages-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, () => {
+        void loadLatestIncomingMessage();
         void loadMessages();
       })
       .subscribe();
@@ -169,17 +211,18 @@ export function ChatWorkspace({ role }: { role: Role }) {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadMessages, supabase, userId]);
+  }, [loadLatestIncomingMessage, loadMessages, supabase, userId]);
 
   // Polling keeps conversations updated when the table is not yet added to
   // Supabase Realtime publication (or a realtime subscription drops).
   useEffect(() => {
     if (!userId) return;
     const timer = setInterval(() => {
+      void loadLatestIncomingMessage();
       void loadMessages();
     }, 5000);
     return () => clearInterval(timer);
-  }, [loadMessages, userId]);
+  }, [loadLatestIncomingMessage, loadMessages, userId]);
 
   useEffect(() => {
     if (messages.length > 0) scrollRef.current?.scrollToEnd({ animated: true });
@@ -229,7 +272,17 @@ export function ChatWorkspace({ role }: { role: Role }) {
 
       <View style={styles.tabs}>
         {(['grup', 'personal'] as const).map((tab) => (
-          <TouchableOpacity key={tab} style={[styles.tab, mode === tab && styles.activeTab]} onPress={() => setMode(tab)}>
+          <TouchableOpacity
+            key={tab}
+            style={[styles.tab, mode === tab && styles.activeTab]}
+            onPress={() => setMode(tab)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: mode === tab }}>
+            {tab === 'grup' ? (
+              <Users size={16} color={mode === tab ? '#2563EB' : '#64748B'} />
+            ) : (
+              <MessageSquare size={16} color={mode === tab ? '#2563EB' : '#64748B'} />
+            )}
             <Text style={[styles.tabText, mode === tab && styles.activeTabText]}>
               {tab === 'grup' ? 'Grup penghuni & pemilik' : role === 'pemilik' ? 'Chat penghuni' : 'Chat pemilik'}
             </Text>
@@ -238,34 +291,54 @@ export function ChatWorkspace({ role }: { role: Role }) {
       </View>
 
       {mode === 'personal' && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.contacts}>
-          {contacts.map((contact) => (
-            <TouchableOpacity
-              key={contact.id}
-              style={[styles.contactChip, selectedContactId === contact.id && styles.selectedContactChip]}
-              onPress={() => setSelectedContactId(contact.id)}>
-              <Text style={[styles.contactName, selectedContactId === contact.id && styles.selectedContactName]}>
-                {contact.full_name}{contact.room ? ` · ${contact.room}` : ''}
-              </Text>
-            </TouchableOpacity>
-          ))}
-          {contacts.length === 0 && <Text style={styles.emptyContact}>Belum ada akun {contactRole} yang tersedia.</Text>}
-        </ScrollView>
+        <View style={styles.contactSection}>
+          <Text style={styles.sectionLabel}>Pilih {contactRole === 'pemilik' ? 'pemilik kos' : 'penghuni'}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.contacts}>
+            {contacts.map((contact) => (
+              <TouchableOpacity
+                key={contact.id}
+                style={[styles.contactChip, selectedContactId === contact.id && styles.selectedContactChip]}
+                onPress={() => setSelectedContactId(contact.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedContactId === contact.id }}>
+                <Text style={[styles.contactName, selectedContactId === contact.id && styles.selectedContactName]}>
+                  {contact.full_name}{contact.room ? ` · ${contact.room}` : ''}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {contacts.length === 0 && <Text style={styles.emptyContact}>Belum ada akun {contactRole} yang tersedia.</Text>}
+          </ScrollView>
+        </View>
       )}
 
       {mode === 'grup' && (
         <View style={styles.groupNotice}>
-          <Users size={16} color="#2563EB" />
-          <Text style={styles.groupNoticeText}>Pesan grup berasal dari penghuni dan pemilik yang terdaftar.</Text>
+          <View style={styles.groupIcon}><Users size={18} color="#2563EB" /></View>
+          <View style={styles.groupNoticeCopy}>
+            <Text style={styles.groupNoticeTitle}>Ruang bersama</Text>
+            <Text style={styles.groupNoticeText}>Berbagi pesan dengan penghuni dan pemilik kos.</Text>
+          </View>
         </View>
       )}
 
       {mode === 'personal' && selectedContact && (
-        <Text style={styles.directTitle}>Percakapan dengan {selectedContact.full_name}</Text>
+        <View style={styles.directTitle}>
+          <View style={styles.contactAvatar}>
+            <Text style={styles.contactInitial}>{selectedContact.full_name.trim().charAt(0).toUpperCase()}</Text>
+          </View>
+          <View style={styles.directCopy}>
+            <Text style={styles.directName}>{selectedContact.full_name}</Text>
+            <Text style={styles.directSubtitle}>{selectedContact.room ? `Kamar ${selectedContact.room}` : 'Percakapan pribadi'}</Text>
+          </View>
+        </View>
       )}
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.chatArea}>
-        <ScrollView ref={scrollRef} contentContainerStyle={styles.messages}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.messages}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled">
           {isLoading ? (
             <ActivityIndicator color="#2563EB" />
           ) : messages.length === 0 ? (
@@ -276,13 +349,13 @@ export function ChatWorkspace({ role }: { role: Role }) {
             </View>
           ) : messages.map((message) => {
             const isMine = message.sender_id === userId;
-            const senderName = isMine ? 'Anda' : memberNames.get(message.sender_id) ?? 'Pengguna';
-            const sender = contacts.find((contact) => contact.id === message.sender_id);
+            const sender = memberById.get(message.sender_id);
+            const senderName = isMine ? 'Anda' : sender?.full_name ?? 'Pengguna';
             return (
               <View key={message.id} style={[styles.messageRow, isMine && styles.mineRow]}>
                 <View style={[styles.bubble, isMine ? styles.myBubble : styles.otherBubble]}>
                   {!isMine && mode === 'grup' && (
-                    <Text style={styles.senderName}>{senderName}{sender?.role === 'pemilik' ? ' · Pemilik' : ''}</Text>
+                    <Text style={styles.senderName}>{senderName}{sender ? ` · ${sender.role === 'pemilik' ? 'Pemilik' : 'Penghuni'}` : ''}</Text>
                   )}
                   <Text style={[styles.messageText, isMine && styles.myMessageText]}>{message.content}</Text>
                   <Text style={[styles.time, isMine && styles.myTime]}>{formatTime(message.created_at)}</Text>
@@ -343,30 +416,40 @@ export function ChatWorkspace({ role }: { role: Role }) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F8FAFC' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  backButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  backButton: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
   headerText: { flex: 1 },
-  eyebrow: { color: '#64748B', fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
-  title: { color: '#0F172A', fontSize: 17, fontWeight: '800' },
-  tabs: { flexDirection: 'row', margin: 14, padding: 4, borderRadius: 12, backgroundColor: '#E2E8F0' },
-  tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 9 },
-  activeTab: { backgroundColor: '#2563EB' },
-  tabText: { color: '#475569', fontSize: 12, fontWeight: '700' },
-  activeTabText: { color: '#FFFFFF' },
-  contacts: { gap: 8, paddingHorizontal: 14, paddingBottom: 12 },
-  contactChip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 18, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' },
-  selectedContactChip: { backgroundColor: '#DBEAFE', borderColor: '#2563EB' },
-  contactName: { color: '#334155', fontSize: 12, fontWeight: '600' },
+  eyebrow: { color: '#64748B', fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
+  title: { marginTop: 2, color: '#0F172A', fontSize: 19, fontWeight: '800' },
+  tabs: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 14, marginBottom: 12, padding: 4, borderRadius: 14, backgroundColor: '#E9EEF5' },
+  tab: { flex: 1, minHeight: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 6, paddingVertical: 8, borderRadius: 11 },
+  activeTab: { backgroundColor: '#FFFFFF', shadowColor: '#0F172A', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 1 },
+  tabText: { color: '#64748B', fontSize: 11, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  activeTabText: { color: '#1D4ED8' },
+  contactSection: { marginHorizontal: 14, marginBottom: 12, paddingTop: 2 },
+  sectionLabel: { marginBottom: 8, color: '#64748B', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  contacts: { gap: 8, paddingBottom: 2 },
+  contactChip: { paddingVertical: 9, paddingHorizontal: 13, borderRadius: 18, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' },
+  selectedContactChip: { backgroundColor: '#EFF6FF', borderColor: '#2563EB' },
+  contactName: { color: '#475569', fontSize: 12, fontWeight: '600' },
   selectedContactName: { color: '#1D4ED8' },
   emptyContact: { color: '#64748B', fontSize: 12, paddingVertical: 8 },
-  groupNotice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginBottom: 8, padding: 10, borderRadius: 10, backgroundColor: '#EFF6FF' },
-  groupNoticeText: { flex: 1, color: '#1E40AF', fontSize: 12 },
-  directTitle: { paddingHorizontal: 16, paddingBottom: 8, color: '#334155', fontSize: 13, fontWeight: '700' },
-  chatArea: { flex: 1 },
-  messages: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
+  groupNotice: { flexDirection: 'row', alignItems: 'center', gap: 11, marginHorizontal: 14, marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#DBEAFE' },
+  groupIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#DBEAFE' },
+  groupNoticeCopy: { flex: 1, gap: 2 },
+  groupNoticeTitle: { color: '#1E3A8A', fontSize: 13, fontWeight: '800' },
+  groupNoticeText: { color: '#1E40AF', fontSize: 11, lineHeight: 16 },
+  directTitle: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 14, marginBottom: 12, padding: 10, borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  contactAvatar: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: '#DBEAFE' },
+  contactInitial: { color: '#1D4ED8', fontSize: 16, fontWeight: '800' },
+  directCopy: { flex: 1, gap: 2 },
+  directName: { color: '#0F172A', fontSize: 13, fontWeight: '800' },
+  directSubtitle: { color: '#64748B', fontSize: 11 },
+  chatArea: { flex: 1, marginHorizontal: 12, marginBottom: 10, overflow: 'hidden', borderRadius: 18, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  messages: { flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 12, paddingVertical: 14, gap: 10 },
   messageRow: { flexDirection: 'row', justifyContent: 'flex-start' },
   mineRow: { justifyContent: 'flex-end' },
-  bubble: { maxWidth: '84%', padding: 11, borderRadius: 14 },
+  bubble: { maxWidth: '86%', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16 },
   otherBubble: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderTopLeftRadius: 4 },
   myBubble: { backgroundColor: '#2563EB', borderTopRightRadius: 4 },
   senderName: { marginBottom: 4, color: '#1D4ED8', fontSize: 11, fontWeight: '800' },
@@ -376,13 +459,13 @@ const styles = StyleSheet.create({
   myTime: { color: '#DBEAFE' },
   emptyState: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
   emptyTitle: { color: '#334155', fontSize: 15, fontWeight: '700' },
-  emptyText: { color: '#64748B', fontSize: 12, textAlign: 'center' },
-  error: { marginHorizontal: 14, marginBottom: 8, padding: 10, borderRadius: 8, color: '#B91C1C', backgroundColor: '#FEF2F2', fontSize: 12 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
-  input: { flex: 1, maxHeight: 110, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 16, color: '#0F172A', fontSize: 14 },
-  sendButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },
+  emptyText: { color: '#64748B', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  error: { marginHorizontal: 12, marginBottom: 8, padding: 10, borderRadius: 10, color: '#B91C1C', backgroundColor: '#FEF2F2', fontSize: 12 },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 10, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  input: { flex: 1, maxHeight: 110, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16, backgroundColor: '#F8FAFC', color: '#0F172A', fontSize: 14 },
+  sendButton: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },
   disabledButton: { opacity: 0.5 },
-  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
   navItem: { minWidth: 64, alignItems: 'center', justifyContent: 'center', gap: 3 },
   navLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
   navLabelActive: { color: '#2563EB', fontWeight: '800' },
