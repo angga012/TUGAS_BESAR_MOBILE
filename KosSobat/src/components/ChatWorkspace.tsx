@@ -375,6 +375,9 @@ export function ChatWorkspace({ role }: { role: Role }) {
             value={draft}
             onChangeText={setDraft}
             multiline
+            submitBehavior="submit"
+            enterKeyHint="send"
+            onSubmitEditing={() => void sendMessage()}
             maxLength={4000}
           />
           <TouchableOpacity
