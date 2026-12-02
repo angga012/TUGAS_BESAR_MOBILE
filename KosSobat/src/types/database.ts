@@ -91,6 +91,7 @@ export type Database = {
         title: string;
         description: string;
         status: 'baru' | 'diproses' | 'selesai';
+        attachment_path: string | null;
         created_at: string;
         updated_at: string;
       }, 'resident_id' | 'property_id' | 'title' | 'description'>;

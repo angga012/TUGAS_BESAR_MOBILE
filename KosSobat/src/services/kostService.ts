@@ -19,20 +19,44 @@ export async function getDashboardData(): Promise<DashboardData> {
   if (authError) throw authError;
   if (!authData.user) throw new Error('Silakan masuk untuk melihat data dashboard.');
 
-  const [profileResult, invoiceResult, announcementResult] = await Promise.all([
+  const [profileResult, invoiceResult, announcementResult, reportResult] = await Promise.all([
     supabase.from('users').select('id, full_name, room, boarding_house_name').eq('id', authData.user.id).single(),
     supabase.from('invoices').select('id, period, total, due_date, status, description').eq('resident_id', authData.user.id).order('due_date', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('announcements').select('id, category, title, content, published_at, manager_note').order('published_at', { ascending: false }).limit(10),
+    supabase.from('maintenance_reports').select('id, title, status, created_at').eq('resident_id', authData.user.id).order('created_at', { ascending: false }).limit(10),
   ]);
 
   if (profileResult.error) throw profileResult.error;
   if (invoiceResult.error) throw invoiceResult.error;
   if (announcementResult.error) throw announcementResult.error;
+  if (reportResult.error) throw reportResult.error;
   if (!profileResult.data) throw new Error('Profil akun belum tersedia di tabel profiles.');
 
   const invoice = invoiceResult.data;
   const dueDate = invoice?.due_date ? new Date(invoice.due_date) : null;
   const mappedStatus = invoice?.status === 'paid' ? 'lunas' : invoice?.status === 'pending' ? 'menunggu_verifikasi' : 'belum_bayar';
+  const reportStatusText = (status: 'baru' | 'diproses' | 'selesai') =>
+    status === 'baru' ? 'Baru' : status === 'diproses' ? 'Sedang diproses' : 'Selesai';
+  const dashboardNotices = [
+    ...(announcementResult.data ?? []).map((announcement) => ({
+      id: announcement.id,
+      category: announcement.category,
+      title: announcement.title,
+      content: announcement.content,
+      published_at: announcement.published_at,
+      manager_note: announcement.manager_note,
+    })),
+    ...(reportResult.data ?? []).map((report) => ({
+      id: 'report-' + report.id,
+      category: 'laporan' as const,
+      title: 'Laporan kerusakan: ' + report.title,
+      content: 'Status laporan: ' + reportStatusText(report.status),
+      published_at: report.created_at,
+      manager_note: null,
+    })),
+  ]
+    .sort((first, second) => Date.parse(second.published_at) - Date.parse(first.published_at))
+    .slice(0, 10);
 
   return {
     penghuni: {
@@ -50,13 +74,13 @@ export async function getDashboardData(): Promise<DashboardData> {
       status: mappedStatus,
       keterangan: invoice?.description ?? '-',
     },
-    pengumuman: (announcementResult.data ?? []).map((announcement) => ({
-      id: announcement.id,
-      kategori: announcement.category,
-      judul: announcement.title,
-      konten: announcement.content,
-      tanggal: new Date(announcement.published_at).toLocaleDateString('id-ID'),
-      catatanPengelola: announcement.manager_note ?? undefined,
+    pengumuman: dashboardNotices.map((notice) => ({
+      id: notice.id,
+      kategori: notice.category,
+      judul: notice.title,
+      konten: notice.content,
+      tanggal: new Date(notice.published_at).toLocaleDateString('id-ID'),
+      catatanPengelola: notice.manager_note ?? undefined,
     })),
   };
 }

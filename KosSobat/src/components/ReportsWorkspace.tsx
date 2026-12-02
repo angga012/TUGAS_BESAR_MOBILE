@@ -1,20 +1,38 @@
 import { router } from 'expo-router';
-import { ArrowLeft, CheckCircle2, ClipboardList, Clock3, RefreshCw, Send, Wrench } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { ArrowLeft, Camera, CheckCircle2, ClipboardList, Clock3, ImagePlus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { notifyAppEvent } from '../services/notification';
 
 type Role = 'penghuni' | 'pemilik';
 type ReportStatus = 'baru' | 'diproses' | 'selesai';
-type Report = { id: string; resident_id: string; property_id: string; title: string; description: string; status: ReportStatus; created_at: string };
+type Report = {
+  id: string;
+  resident_id: string;
+  property_id: string;
+  title: string;
+  description: string;
+  status: ReportStatus;
+  created_at: string;
+  attachment_path: string | null;
+  attachmentUrl?: string | null;
+};
 
 type SupabaseErrorLike = { code?: string; message?: string; status?: number };
+type ReportPhoto = ImagePicker.ImagePickerAsset;
+
+const REPORT_PHOTOS_BUCKET = 'maintenance-report-photos';
+const MAX_REPORT_PHOTO_SIZE = 10 * 1024 * 1024;
 
 function reportErrorMessage(error: unknown) {
   const details = (error ?? {}) as SupabaseErrorLike;
   const message = details.message ?? (error instanceof Error ? error.message : '');
+  if (/attachment_path|maintenance-report-photos|bucket not found|storage\.objects/i.test(message)) {
+    return 'Fitur foto laporan belum tersedia di Supabase. Jalankan file supabase/migrations/20261202_report_attachments.sql melalui SQL Editor, lalu muat ulang.';
+  }
   if (details.code === 'PGRST205' || details.status === 404 || /maintenance_reports.*(schema cache|not found)|could not find.*maintenance_reports/i.test(message)) {
     return 'Tabel laporan belum tersedia di Supabase. Jalankan file supabase/migrations/20261130_owner_resident_features.sql melalui SQL Editor Supabase, lalu muat ulang.';
   }
@@ -26,6 +44,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
   const [residentNames, setResidentNames] = useState<Record<string, string>>({});
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [photo, setPhoto] = useState<ReportPhoto | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +70,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       }
 
       let query = supabase.from('maintenance_reports')
-        .select('id, resident_id, property_id, title, description, status, created_at')
+        .select('id, resident_id, property_id, title, description, status, created_at, attachment_path')
         .order('created_at', { ascending: false });
       query = role === 'pemilik'
         ? query.eq('property_id', propertyId!)
@@ -59,7 +78,15 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
       const rows = (data ?? []) as Report[];
-      setReports(rows);
+      const reportsWithImageUrls = await Promise.all(rows.map(async (report) => {
+        if (!report.attachment_path) return { ...report, attachmentUrl: null };
+        const { data: signedImage, error: signedImageError } = await supabase.storage
+          .from(REPORT_PHOTOS_BUCKET)
+          .createSignedUrl(report.attachment_path, 60 * 60);
+        if (signedImageError) throw signedImageError;
+        return { ...report, attachmentUrl: signedImage.signedUrl };
+      }));
+      setReports(reportsWithImageUrls);
       if (role === 'pemilik' && rows.length) {
         const ids = [...new Set(rows.map((item) => item.resident_id))];
         const { data: residents, error: residentsError } = await supabase.from('resident_details').select('id, full_name').in('id', ids);
@@ -78,6 +105,37 @@ export function ReportsWorkspace({ role }: { role: Role }) {
 
   useEffect(() => { load(); }, [load]);
 
+  const pickPhoto = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]) setPhoto(result.assets[0]);
+    } catch (pickerError) {
+      Alert.alert('Foto tidak dapat dipilih', pickerError instanceof Error ? pickerError.message : 'Silakan coba lagi.');
+    }
+  };
+
+  const takePhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Izin kamera diperlukan', 'Izinkan KosSobat menggunakan kamera untuk memotret kerusakan.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]) setPhoto(result.assets[0]);
+    } catch (cameraError) {
+      Alert.alert('Kamera tidak dapat dibuka', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
+    }
+  };
+
   const submit = async () => {
     const cleanTitle = title.trim();
     const cleanDescription = description.trim();
@@ -86,6 +144,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       return;
     }
     setBusy(true);
+    let uploadedPhotoPath: string | null = null;
     try {
       const supabase = getSupabase();
       const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -94,20 +153,48 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       const { data: resident, error: residentError } = await supabase.from('users').select('property_id').eq('id', auth.user.id).single();
       if (residentError) throw residentError;
       if (!resident.property_id) throw new Error('Akun belum terhubung dengan properti kos.');
+      if (photo) {
+        const response = await fetch(photo.uri);
+        if (!response.ok) throw new Error('Foto tidak dapat dibaca dari perangkat.');
+        const file = await response.blob();
+        if (file.size > MAX_REPORT_PHOTO_SIZE) throw new Error('Ukuran foto maksimal 10 MB.');
+        const contentType = photo.mimeType ?? file.type ?? 'image/jpeg';
+        if (!contentType.startsWith('image/')) throw new Error('Lampiran harus berupa file foto.');
+        const extension = (contentType.split('/')[1] ?? 'jpeg').split(';')[0].replace(/[^a-z0-9]/gi, '') || 'jpg';
+        uploadedPhotoPath = `${auth.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+        const { error: uploadError } = await supabase.storage
+          .from(REPORT_PHOTOS_BUCKET)
+          .upload(uploadedPhotoPath, file, { contentType, upsert: false });
+        if (uploadError) throw uploadError;
+      }
       const { data: createdReport, error: insertError } = await supabase.from('maintenance_reports').insert({
         resident_id: auth.user.id,
         property_id: resident.property_id,
         title: cleanTitle,
         description: cleanDescription,
+        attachment_path: uploadedPhotoPath,
       }).select('id').single();
       if (insertError) throw insertError;
+      uploadedPhotoPath = null;
       void notifyAppEvent('report_created', createdReport.id);
       setTitle('');
       setDescription('');
+      setPhoto(null);
       await load();
       Alert.alert('Laporan terkirim', 'Pemilik kos dapat melihat laporan ini sekarang.');
     } catch (submitError) {
-      Alert.alert('Gagal mengirim laporan', reportErrorMessage(submitError));
+      let message = reportErrorMessage(submitError);
+      if (uploadedPhotoPath) {
+        try {
+          const { error: cleanupError } = await getSupabase().storage
+            .from(REPORT_PHOTOS_BUCKET)
+            .remove([uploadedPhotoPath]);
+          if (cleanupError) message += ` Foto sementara gagal dibersihkan: ${cleanupError.message}`;
+        } catch (cleanupError) {
+          message += ` Foto sementara gagal dibersihkan: ${cleanupError instanceof Error ? cleanupError.message : 'kesalahan tidak diketahui'}`;
+        }
+      }
+      Alert.alert('Gagal mengirim laporan', message);
     } finally {
       setBusy(false);
     }
@@ -143,6 +230,31 @@ export function ReportsWorkspace({ role }: { role: Role }) {
         <Text style={styles.formTitle}>Buat laporan kerusakan</Text>
         <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Contoh: Keran kamar mandi bocor" placeholderTextColor="#94A3B8" maxLength={120} />
         <TextInput style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Jelaskan kerusakan dan lokasinya..." placeholderTextColor="#94A3B8" multiline maxLength={2000} />
+        <Text style={styles.photoLabel}>Dokumentasi foto (opsional)</Text>
+        <View style={styles.photoActions}>
+          <TouchableOpacity style={styles.photoAction} onPress={() => void takePhoto()} disabled={busy} accessibilityRole="button">
+            <Camera size={16} color="#2563EB" />
+            <Text style={styles.photoActionText}>Ambil foto</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.photoAction} onPress={() => void pickPhoto()} disabled={busy} accessibilityRole="button">
+            <ImagePlus size={16} color="#2563EB" />
+            <Text style={styles.photoActionText}>Pilih foto</Text>
+          </TouchableOpacity>
+        </View>
+        {photo ? (
+          <View style={styles.photoPreviewWrap}>
+            <Image source={{ uri: photo.uri }} style={styles.photoPreview} accessibilityLabel="Pratinjau foto kerusakan" />
+            <TouchableOpacity
+              style={styles.removePhoto}
+              onPress={() => setPhoto(null)}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel="Hapus foto">
+              <Trash2 size={16} color="#B91C1C" />
+            </TouchableOpacity>
+            <Text style={styles.photoName} numberOfLines={1}>{photo.fileName || 'Foto kerusakan'}</Text>
+          </View>
+        ) : null}
         <TouchableOpacity style={styles.submit} disabled={busy} onPress={submit} accessibilityRole="button">
           {busy ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={16} color="#FFFFFF" /><Text style={styles.submitText}>Kirim laporan</Text></>}
         </TouchableOpacity>
@@ -151,6 +263,14 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada laporan</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : reports.map((report) => <View style={styles.card} key={report.id}>
         <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' | ' : ''}{new Date(report.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
         <Text style={styles.description}>{report.description}</Text>
+        {report.attachmentUrl ? (
+          <Image
+            source={{ uri: report.attachmentUrl }}
+            style={styles.reportPhoto}
+            resizeMode="cover"
+            accessibilityLabel={'Foto dokumentasi ' + report.title}
+          />
+        ) : null}
         <View style={styles.statusRow}><Clock3 size={15} color={report.status === 'selesai' ? '#15803D' : '#B45309'} /><Text style={[styles.status, report.status === 'selesai' && styles.done]}>{statusText(report.status)}</Text></View>
         {role === 'pemilik' && report.status !== 'selesai' ? <TouchableOpacity style={styles.statusButton} onPress={() => changeStatus(report)} disabled={busy}><CheckCircle2 size={16} color="#FFFFFF" /><Text style={styles.submitText}>{report.status === 'baru' ? 'Tandai diproses' : 'Tandai selesai'}</Text></TouchableOpacity> : null}
       </View>)}
@@ -162,7 +282,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' }, header: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
   icon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, headerTitle: { flex: 1 }, heading: { color: '#0F172A', fontSize: 16, fontWeight: '800' }, muted: { color: '#64748B', fontSize: 12, lineHeight: 18 },
   content: { padding: 16, gap: 12, paddingBottom: 32 }, form: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 }, formTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 }, textarea: { minHeight: 90, textAlignVertical: 'top' },
+  photoLabel: { color: '#334155', fontSize: 12, fontWeight: '700' }, photoActions: { flexDirection: 'row', gap: 8 }, photoAction: { flex: 1, minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 10, backgroundColor: '#EFF6FF' }, photoActionText: { color: '#1D4ED8', fontSize: 12, fontWeight: '700' }, photoPreviewWrap: { position: 'relative', alignSelf: 'flex-start', maxWidth: '100%', gap: 5 }, photoPreview: { width: 140, height: 110, borderRadius: 10, backgroundColor: '#F1F5F9' }, removePhoto: { position: 'absolute', top: 6, right: 6, width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: '#FFFFFF' }, photoName: { maxWidth: 140, color: '#64748B', fontSize: 11 },
   submit: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, backgroundColor: '#2563EB' }, submitText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' }, sectionTitle: { marginTop: 4, fontSize: 14, fontWeight: '800', color: '#0F172A' },
-  card: { padding: 15, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 }, badge: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#FEF2F2' }, cardHeading: { flex: 1, gap: 3 }, cardTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, description: { fontSize: 13, lineHeight: 20, color: '#475569' }, statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, status: { fontSize: 12, fontWeight: '700', color: '#B45309' }, done: { color: '#15803D' }, statusButton: { minHeight: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderRadius: 10, backgroundColor: '#15803D' },
+  card: { padding: 15, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 }, badge: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#FEF2F2' }, cardHeading: { flex: 1, gap: 3 }, cardTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, description: { fontSize: 13, lineHeight: 20, color: '#475569' }, reportPhoto: { width: '100%', height: 210, borderRadius: 12, backgroundColor: '#F1F5F9' }, statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, status: { fontSize: 12, fontWeight: '700', color: '#B45309' }, done: { color: '#15803D' }, statusButton: { minHeight: 40, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderRadius: 10, backgroundColor: '#15803D' },
   state: { minHeight: 170, padding: 20, alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, error: { color: '#B91C1C', fontSize: 13, textAlign: 'center' }, link: { color: '#2563EB', fontSize: 13, fontWeight: '700' },
 });

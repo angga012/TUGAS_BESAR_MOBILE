@@ -18,7 +18,7 @@ export interface Tagihan {
 
 export interface Pengumuman {
   id: string;
-  kategori: 'penting' | 'agenda' | 'info';
+  kategori: 'penting' | 'agenda' | 'info' | 'laporan';
   judul: string;
   konten: string;
   tanggal: string;

@@ -240,18 +240,18 @@ export default function BerandaPenghuniScreen() {
                     <View style={styles.noticeTopRow}>
                       <View
                         style={
-                          item.kategori === 'penting'
+                          item.kategori === 'penting' || item.kategori === 'laporan'
                             ? styles.urgentBadge
                             : styles.agendaBadge
                         }>
-                        {item.kategori === 'penting' && <View style={styles.redDot} />}
+                        {item.kategori === 'laporan' ? <Wrench size={12} color="#B91C1C" /> : item.kategori === 'penting' ? <View style={styles.redDot} /> : null}
                         <Text
                           style={
-                            item.kategori === 'penting'
+                            item.kategori === 'penting' || item.kategori === 'laporan'
                               ? styles.urgentText
                               : styles.agendaText
                           }>
-                          {item.kategori === 'penting' ? 'Penting' : 'Agenda'}
+                          {item.kategori === 'penting' ? 'Penting' : item.kategori === 'laporan' ? 'Laporan' : item.kategori === 'agenda' ? 'Agenda' : 'Info'}
                         </Text>
                       </View>
                       <Text style={styles.noticeDate}>{item.tanggal}</Text>

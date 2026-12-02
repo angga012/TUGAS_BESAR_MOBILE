@@ -14,6 +14,7 @@
     "expo-font": "~57.0.4",
     "expo-glass-effect": "~57.0.5",
     "expo-image": "~57.0.5",
+    "expo-image-picker": "~57.0.22",
     "expo-linking": "~57.0.13",
     "expo-location": "~57.0.23",
     "expo-notifications": "~57.0.25",
@@ -58,9 +59,16 @@
   },
   "jest": {
     "preset": "jest-expo",
-    "testMatch": ["<rootDir>/__tests__/**/*.test.ts", "<rootDir>/__tests__/**/*.test.tsx"],
-    "moduleNameMapper": { "^lucide-react-native$": "<rootDir>/__tests__/mocks/lucide.tsx" },
-    "transformIgnorePatterns": ["node_modules/(?!((jest-)?react-native|@react-native|@expo|expo(nent)?|expo-modules-core|@expo-google-fonts|react-navigation|@react-navigation|lucide-react-native)/)"]
+    "testMatch": [
+      "<rootDir>/__tests__/**/*.test.ts",
+      "<rootDir>/__tests__/**/*.test.tsx"
+    ],
+    "moduleNameMapper": {
+      "^lucide-react-native$": "<rootDir>/__tests__/mocks/lucide.tsx"
+    },
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native|@expo|expo(nent)?|expo-modules-core|@expo-google-fonts|react-navigation|@react-navigation|lucide-react-native)/)"
+    ]
   },
   "private": true
 }

@@ -45,7 +45,15 @@
                                          "motionPermission":  "KosSobat memakai gerakan ponsel untuk memperbarui lokasi saat deteksi goyangan diaktifkan."
                                      }
                                  ],
-                                 "expo-notifications"
+                                 "expo-notifications",
+                                 [
+                                     "expo-image-picker",
+                                     {
+                                         "photosPermission":  "KosSobat memerlukan akses foto untuk melampirkan dokumentasi kerusakan.",
+                                         "cameraPermission":  "KosSobat memerlukan akses kamera untuk memotret kerusakan.",
+                                         "microphonePermission":  false
+                                     }
+                                 ]
                              ],
                  "experiments":  {
                                      "typedRoutes":  true,
