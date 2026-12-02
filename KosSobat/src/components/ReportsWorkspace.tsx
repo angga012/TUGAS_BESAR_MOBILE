@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { ArrowLeft, Camera, CheckCircle2, ClipboardList, Clock3, ImagePlus, RefreshCw, Send, Trash2, Wrench } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { notifyAppEvent } from '../services/notification';
@@ -22,7 +23,11 @@ type Report = {
 };
 
 type SupabaseErrorLike = { code?: string; message?: string; status?: number };
-type ReportPhoto = ImagePicker.ImagePickerAsset;
+type ReportPhoto = {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+};
 
 const REPORT_PHOTOS_BUCKET = 'maintenance-report-photos';
 const MAX_REPORT_PHOTO_SIZE = 10 * 1024 * 1024;
@@ -40,11 +45,15 @@ function reportErrorMessage(error: unknown) {
 }
 
 export function ReportsWorkspace({ role }: { role: Role }) {
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [residentNames, setResidentNames] = useState<Record<string, string>>({});
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [photo, setPhoto] = useState<ReportPhoto | null>(null);
+  const [cameraVisible, setCameraVisible] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,19 +129,38 @@ export function ReportsWorkspace({ role }: { role: Role }) {
 
   const takePhoto = async () => {
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Izin kamera diperlukan', 'Izinkan KosSobat menggunakan kamera untuk memotret kerusakan.');
-        return;
+      if (!cameraPermission?.granted) {
+        const permission = await requestCameraPermission();
+        if (!permission.granted) {
+          Alert.alert(
+            'Izin kamera diperlukan',
+            permission.canAskAgain
+              ? 'Izinkan KosSobat menggunakan kamera untuk memotret kerusakan.'
+              : 'Aktifkan izin kamera KosSobat melalui pengaturan perangkat atau browser.',
+          );
+          return;
+        }
       }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets[0]) setPhoto(result.assets[0]);
+      setCameraReady(false);
+      setCameraVisible(true);
     } catch (cameraError) {
       Alert.alert('Kamera tidak dapat dibuka', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
+    }
+  };
+
+  const capturePhoto = async () => {
+    if (!cameraRef.current || !cameraReady) return;
+    try {
+      const captured = await cameraRef.current.takePictureAsync({ quality: 0.8 });
+      if (!captured?.uri) throw new Error('Foto tidak berhasil diambil.');
+      setPhoto({
+        uri: captured.uri,
+        fileName: `foto-kerusakan-${Date.now()}.jpg`,
+        mimeType: 'image/jpeg',
+      });
+      setCameraVisible(false);
+    } catch (cameraError) {
+      Alert.alert('Foto tidak dapat diambil', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
     }
   };
 
@@ -220,6 +248,44 @@ export function ReportsWorkspace({ role }: { role: Role }) {
 
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <Modal
+      visible={cameraVisible}
+      animationType="slide"
+      onRequestClose={() => setCameraVisible(false)}>
+      <View style={styles.cameraModal}>
+        <StatusBar barStyle="light-content" backgroundColor="#000000" />
+        <CameraView
+          ref={cameraRef}
+          style={styles.cameraPreview}
+          facing="back"
+          onCameraReady={() => setCameraReady(true)}
+          onMountError={(event) => {
+            setCameraVisible(false);
+            Alert.alert('Kamera tidak dapat dibuka', event.message);
+          }}
+        />
+        <View style={styles.cameraControls}>
+          <TouchableOpacity
+            style={styles.cameraClose}
+            onPress={() => setCameraVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup kamera">
+            <Text style={styles.cameraCloseText}>Tutup</Text>
+          </TouchableOpacity>
+          <View style={styles.cameraShutterArea}>
+            <TouchableOpacity
+              style={[styles.cameraShutter, !cameraReady && styles.cameraShutterDisabled]}
+              onPress={() => void capturePhoto()}
+              disabled={!cameraReady}
+              accessibilityRole="button"
+              accessibilityLabel="Ambil foto">
+              <View style={styles.cameraShutterInner} />
+            </TouchableOpacity>
+            <Text style={styles.cameraHint}>{cameraReady ? 'Ambil foto' : 'Menyiapkan kamera...'}</Text>
+          </View>
+        </View>
+      </View>
+    </Modal>
     <View style={styles.header}>
       <TouchableOpacity style={styles.icon} onPress={back} accessibilityRole="button" accessibilityLabel="Kembali"><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
       <View style={styles.headerTitle}><Text style={styles.heading}>Laporan Penghuni</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan untuk properti Anda' : 'Laporan kerusakan ke pemilik kos'}</Text></View>
@@ -279,6 +345,9 @@ export function ReportsWorkspace({ role }: { role: Role }) {
 }
 
 const styles = StyleSheet.create({
+  cameraModal: { flex: 1, backgroundColor: '#000000' }, cameraPreview: { flex: 1 }, cameraControls: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'space-between', paddingTop: 54, paddingBottom: 38 },
+  cameraClose: { alignSelf: 'flex-start', marginLeft: 20, minWidth: 64, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'rgba(15, 23, 42, 0.65)' }, cameraCloseText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  cameraShutterArea: { alignItems: 'center', gap: 10 }, cameraShutter: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: '#FFFFFF', borderRadius: 38 }, cameraShutterDisabled: { opacity: 0.5 }, cameraShutterInner: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#FFFFFF' }, cameraHint: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#F8FAFC' }, header: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
   icon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, headerTitle: { flex: 1 }, heading: { color: '#0F172A', fontSize: 16, fontWeight: '800' }, muted: { color: '#64748B', fontSize: 12, lineHeight: 18 },
   content: { padding: 16, gap: 12, paddingBottom: 32 }, form: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 }, formTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' }, input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 }, textarea: { minHeight: 90, textAlignVertical: 'top' },

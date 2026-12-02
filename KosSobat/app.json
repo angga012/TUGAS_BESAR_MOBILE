@@ -50,8 +50,15 @@
                                      "expo-image-picker",
                                      {
                                          "photosPermission":  "KosSobat memerlukan akses foto untuk melampirkan dokumentasi kerusakan.",
-                                         "cameraPermission":  "KosSobat memerlukan akses kamera untuk memotret kerusakan.",
                                          "microphonePermission":  false
+                                     }
+                                 ],
+                                 [
+                                     "expo-camera",
+                                     {
+                                         "cameraPermission":  "KosSobat memerlukan akses kamera untuk memotret kerusakan.",
+                                         "microphonePermission":  false,
+                                         "recordAudioAndroid":  false
                                      }
                                  ]
                              ],
