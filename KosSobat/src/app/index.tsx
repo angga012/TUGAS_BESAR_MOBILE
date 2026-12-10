@@ -67,16 +67,27 @@ export default function LoginScreen() {
         if (error) throw error;
         if (!session) return;
 
-        const { data: profile, error: profileError } = await supabase
-          .from("users")
-          .select("role")
-          .eq("id", session.user.id)
-          .single();
-        if (profileError) throw profileError;
+        const [{ data: userProfile, error: userProfileError }, { data: profile, error: profileError }] = await Promise.all([
+          supabase
+            .from("users")
+            .select("role")
+            .eq("id", session.user.id)
+            .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", session.user.id)
+            .maybeSingle(),
+        ]);
         if (!active) return;
 
-        if (profile.role === "penghuni") router.replace("/home");
-        else if (profile.role === "pemilik" && isAllowedOwnerEmail(session.user.email)) router.replace("/owner-home");
+        const accountRole = userProfile?.role ?? profile?.role ?? session.user.user_metadata?.role;
+        if (!accountRole && (userProfileError || profileError)) {
+          throw userProfileError ?? profileError;
+        }
+
+        if (accountRole === "penghuni") router.replace("/home");
+        else if (accountRole === "pemilik" && isAllowedOwnerEmail(session.user.email)) router.replace("/owner-home");
         else await supabase.auth.signOut();
       } catch (error) {
         console.error("Gagal memulihkan sesi login:", error);
@@ -101,9 +112,9 @@ export default function LoginScreen() {
       await loginApi(payload);
       // Navigate after successful login
       if (role === "penghuni") {
-        router.push("/home");
+        router.replace("/home");
       } else {
-        router.push("/owner-home");
+        router.replace("/owner-home");
       }
     } catch (e) {
       const authError = e as { message?: string; code?: string };
@@ -178,7 +189,7 @@ export default function LoginScreen() {
           )}
           {/* Top Bar */}
           <View style={styles.topBar}>
-            <TouchableOpacity style={styles.circleBtn} activeOpacity={0.7}>
+            <TouchableOpacity style={styles.circleBtn} activeOpacity={0.7} onPress={() => router.replace("/")}>
               <ArrowLeft size={20} color="#0F172A" />
             </TouchableOpacity>
             <View style={styles.loginBadgeRow}>

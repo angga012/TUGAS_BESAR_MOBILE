@@ -270,7 +270,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.canGoBack() ? router.back() : router.replace(role === "pemilik" ? "/owner-home" : "/home")} accessibilityRole="button" accessibilityLabel="Kembali">
+        <TouchableOpacity style={styles.backButton} onPress={() => router.replace(role === 'pemilik' ? '/owner-home' : '/home')} accessibilityRole="button" accessibilityLabel="Kembali">
           <ArrowLeft size={20} color="#0F172A" />
         </TouchableOpacity>
         <View style={styles.headerText}>
