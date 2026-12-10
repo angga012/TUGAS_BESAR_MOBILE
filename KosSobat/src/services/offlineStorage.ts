@@ -85,8 +85,11 @@ async function syncQueuedPayments(): Promise<void> {
       if (lookupError) throw lookupError;
       if (!existing?.length) {
         const { data: created, error: insertError } = await supabase.from('payment_confirmations').insert(payment).select('id').single();
-        if (insertError) throw insertError;
-        void notifyAppEvent('payment_confirmation', created.id);
+        if (insertError) {
+          if ((insertError as { code?: string }).code !== '23505') throw insertError;
+        } else {
+          void notifyAppEvent('payment_confirmation', created.id);
+        }
       }
     } catch (syncError) {
       remaining.push(payment);
