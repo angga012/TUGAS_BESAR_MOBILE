@@ -4,11 +4,9 @@ import {
   Building2,
   Eye,
   EyeOff,
-  Home,
   Lock,
   Mail,
   MapPin,
-  RefreshCw,
   ShieldCheck,
   Smartphone,
   User,
@@ -436,78 +434,6 @@ export default function LoginScreen() {
                 </View>
               </View>
 
-              {/* Kluster Terkoneksi */}
-              <View style={styles.clusterSection}>
-                <View style={styles.clusterHeader}>
-                  <Text style={styles.clusterTitle}>KLUSTER TERKONEKSI</Text>
-                  <View style={styles.clusterRealtimeRow}>
-                    <RefreshCw size={12} color="#2563EB" />
-                    <Text style={styles.clusterRealtimeText}>
-                      Sinkronisasi Realtime
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.clusterCardsRow}>
-                  <View style={styles.clusterCard}>
-                    <View style={styles.clusterThumbPlaceholder}>
-                      <Home size={32} color="#60A5FA" />
-                      <View style={styles.unitBadge}>
-                        <Text style={styles.unitBadgeText}>12 Unit</Text>
-                      </View>
-                    </View>
-                    <View style={styles.clusterCardBody}>
-                      <Text style={styles.clusterPropName}>Harmoni Living</Text>
-                      <View style={styles.clusterStatusRow}>
-                        <View
-                          style={[
-                            styles.statusDot,
-                            { backgroundColor: "#16A34A" },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.clusterStatusText,
-                            { color: "#16A34A" },
-                          ]}
-                        >
-                          100% Terisi
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.clusterCard}>
-                    <View style={styles.clusterThumbPlaceholder}>
-                      <Building2 size={32} color="#93C5FD" />
-                      <View style={styles.unitBadge}>
-                        <Text style={styles.unitBadgeText}>8 Unit</Text>
-                      </View>
-                    </View>
-                    <View style={styles.clusterCardBody}>
-                      <Text style={styles.clusterPropName}>
-                        Harmoni Suite II
-                      </Text>
-                      <View style={styles.clusterStatusRow}>
-                        <View
-                          style={[
-                            styles.statusDot,
-                            { backgroundColor: "#2563EB" },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.clusterStatusText,
-                            { color: "#2563EB" },
-                          ]}
-                        >
-                          1 Kamar Kosong
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              </View>
-
               {/* Footer Daftarkan Properti */}
               <View style={styles.footerClusterSection}>
                 <Text style={styles.footerNote}>
@@ -884,56 +810,6 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   twoFactorDesc: { fontSize: 12, color: "#3B82F6", lineHeight: 17 },
-
-  clusterSection: { gap: 10 },
-  clusterHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  clusterTitle: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#475569",
-    letterSpacing: 0.5,
-  },
-  clusterRealtimeRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  clusterRealtimeText: { fontSize: 11, color: "#2563EB", fontWeight: "600" },
-  clusterCardsRow: { flexDirection: "row", gap: 10 },
-  clusterCard: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-  },
-  clusterThumbPlaceholder: {
-    backgroundColor: "#EFF6FF",
-    height: 90,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  unitBadge: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    backgroundColor: "#1E40AF",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  unitBadgeText: { fontSize: 10, fontWeight: "700", color: "#FFFFFF" },
-  clusterCardBody: { padding: 10, gap: 4 },
-  clusterPropName: { fontSize: 13, fontWeight: "700", color: "#0F172A" },
-  clusterStatusRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
-  clusterStatusText: { fontSize: 11, fontWeight: "600" },
 
   footerClusterSection: { alignItems: "center", gap: 10 },
   registerPropBtn: {
