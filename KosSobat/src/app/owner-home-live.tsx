@@ -103,7 +103,7 @@ export default function OwnerHomeScreen() {
           <Text style={styles.headerEyebrow}>KOSSOBAT · PENGELOLA</Text>
           <Text style={styles.heading}>Beranda</Text>
         </View>
-        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/announcements')} accessibilityRole="button" accessibilityLabel="Notifikasi">
+        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/notifications' as any)} accessibilityRole="button" accessibilityLabel="Notifikasi">
           <Bell size={20} color="#0F172A" />
         </TouchableOpacity>
       </View>
@@ -213,7 +213,7 @@ export default function OwnerHomeScreen() {
                 ))}
               </View>
             </View>
-</>
+          </>
         ) : (
           <View style={styles.stateCard}>
             <Building2 size={30} color="#94A3B8" />

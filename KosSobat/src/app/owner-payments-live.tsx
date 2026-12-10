@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { AlertTriangle, ArrowLeft, BellRing, CheckCircle2, Clock3, Plus, Receipt, RefreshCw, Send, UserRound, X } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeft, BellRing, CheckCircle2, Clock3, Pencil, Plus, Receipt, RefreshCw, Send, UserRound, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,6 +25,7 @@ export default function OwnerPaymentsScreen() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
   const [selectedResident, setSelectedResident] = useState<Resident | null>(null);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
   const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
   const [remindingId, setRemindingId] = useState<string | null>(null);
   const [period, setPeriod] = useState(getCurrentMonthContext().monthLabel);
@@ -121,8 +122,31 @@ export default function OwnerPaymentsScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  const createInvoice = async () => {
-    if (!selectedResident) return;
+  const openCreateModal = (resident: Resident) => {
+    setEditingInvoice(null);
+    setSelectedResident(resident);
+    setPeriod(monthLabel);
+    setTotal('');
+    setDueDate(new Date().toISOString().slice(0, 10));
+    setDescription('');
+  };
+
+  const openEditModal = (invoice: Invoice) => {
+    setSelectedResident(null);
+    setEditingInvoice(invoice);
+    setPeriod(invoice.period);
+    setTotal(String(invoice.total));
+    setDueDate(invoice.due_date);
+    setDescription(invoice.description ?? '');
+  };
+
+  const closeInvoiceModal = () => {
+    setSelectedResident(null);
+    setEditingInvoice(null);
+  };
+
+  const saveInvoice = async () => {
+    if (!selectedResident && !editingInvoice) return;
     const amount = Number(total.replace(/[^0-9]/g, ''));
     if (!period.trim() || !Number.isSafeInteger(amount) || amount < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
       Alert.alert('Periksa data tagihan', 'Isi periode, nominal lebih dari nol, dan tanggal jatuh tempo dengan format tahun-bulan-tanggal.');
@@ -130,22 +154,38 @@ export default function OwnerPaymentsScreen() {
     }
     setSaving(true);
     try {
-      const { data: createdInvoice, error: insertError } = await getSupabase().from('invoices').insert({
-        resident_id: selectedResident.id,
-        period: period.trim(),
-        total: amount,
-        due_date: dueDate,
-        description: description.trim() || null,
-      }).select('id').single();
-      if (insertError) throw insertError;
-      void notifyAppEvent('invoice_created', createdInvoice.id);
-      setSelectedResident(null);
-      setTotal('');
-      setDescription('');
-      Alert.alert('Tagihan diterbitkan', `Tagihan untuk ${selectedResident.full_name} sudah tersedia di halaman pembayaran penghuni.`);
-      await load();
+      if (editingInvoice) {
+        const { error: updateError } = await getSupabase().from('invoices').update({
+          period: period.trim(),
+          total: amount,
+          due_date: dueDate,
+          description: description.trim() || null,
+        }).eq('id', editingInvoice.id);
+        if (updateError) throw updateError;
+        closeInvoiceModal();
+        setTotal('');
+        setDescription('');
+        Alert.alert('Tagihan diperbarui', `Perubahan tagihan ${residentNames[editingInvoice.resident_id] ?? 'penghuni'} berhasil disimpan.`);
+        await load();
+      } else if (selectedResident) {
+        const { data: createdInvoice, error: insertError } = await getSupabase().from('invoices').insert({
+          resident_id: selectedResident.id,
+          period: period.trim(),
+          total: amount,
+          due_date: dueDate,
+          description: description.trim() || null,
+        }).select('id').single();
+        if (insertError) throw insertError;
+        void notifyAppEvent('invoice_created', createdInvoice.id);
+        const targetName = selectedResident.full_name;
+        closeInvoiceModal();
+        setTotal('');
+        setDescription('');
+        Alert.alert('Tagihan diterbitkan', `Tagihan untuk ${targetName} sudah tersedia di halaman pembayaran penghuni.`);
+        await load();
+      }
     } catch (saveError) {
-      Alert.alert('Tagihan gagal dibuat', saveError instanceof Error ? saveError.message : 'Silakan coba lagi.');
+      Alert.alert(editingInvoice ? 'Tagihan gagal diperbarui' : 'Tagihan gagal dibuat', saveError instanceof Error ? saveError.message : 'Silakan coba lagi.');
     } finally {
       setSaving(false);
     }
@@ -215,7 +255,7 @@ export default function OwnerPaymentsScreen() {
             <Text style={styles.reminderStatus}>{item.status === 'belum_ditagih' ? 'Belum dibuatkan tagihan bulan ini' : `Belum bayar (${formatCurrency(item.total ?? 0)})`}</Text>
           </View>
           {item.status === 'belum_ditagih' ? (
-            <TouchableOpacity style={styles.reminderActionBtn} onPress={() => { setPeriod(monthLabel); setSelectedResident(item.resident); }}>
+            <TouchableOpacity style={styles.reminderActionBtn} onPress={() => openCreateModal(item.resident)}>
               <Plus size={13} color="#FFFFFF" /><Text style={styles.smallButtonText}>Buat tagihan</Text>
             </TouchableOpacity>
           ) : (
@@ -235,7 +275,7 @@ export default function OwnerPaymentsScreen() {
       {residents.length === 0 ? <View style={styles.empty}><UserRound size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada penghuni</Text><Text style={styles.muted}>Penghuni akan muncul setelah mendaftar ke kos Anda.</Text></View> : residents.map((resident) => <View style={styles.residentCard} key={resident.id}>
         <View style={styles.residentIcon}><UserRound size={18} color="#2563EB" /></View>
         <View style={styles.residentInfo}><Text style={styles.cardTitle}>{resident.full_name}</Text><Text style={styles.muted}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text></View>
-        <TouchableOpacity style={styles.smallButton} onPress={() => setSelectedResident(resident)}><Plus size={15} color="#FFFFFF"/><Text style={styles.smallButtonText}>Buat tagihan</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.smallButton} onPress={() => openCreateModal(resident)}><Plus size={15} color="#FFFFFF"/><Text style={styles.smallButtonText}>Buat tagihan</Text></TouchableOpacity>
       </View>)}
 
       <Text style={[styles.sectionTitle, { marginTop: 12 }]}>Tagihan diterbitkan ({invoices.length})</Text>
@@ -244,7 +284,11 @@ export default function OwnerPaymentsScreen() {
         const isPending = !isPaid && pendingInvoiceIds.has(invoice.id);
         const confirmation = latestConfirmationByInvoice.get(invoice.id);
         return <View key={invoice.id} style={styles.invoiceCard}>
-          <View style={styles.invoiceTop}><View style={styles.receiptIcon}><Receipt size={18} color="#2563EB"/></View><View style={styles.invoiceHeading}><Text style={styles.cardTitle}>{residentNames[invoice.resident_id] ?? 'Penghuni'}</Text><Text style={styles.muted}>{invoice.period} · Jatuh tempo {formatDate(invoice.due_date)}</Text></View></View>
+          <View style={styles.invoiceTop}>
+            <View style={styles.receiptIcon}><Receipt size={18} color="#2563EB"/></View>
+            <View style={styles.invoiceHeading}><Text style={styles.cardTitle}>{residentNames[invoice.resident_id] ?? 'Penghuni'}</Text><Text style={styles.muted}>{invoice.period} · Jatuh tempo {formatDate(invoice.due_date)}</Text></View>
+            <TouchableOpacity style={styles.editInvoiceBtn} onPress={() => openEditModal(invoice)} accessibilityRole="button" accessibilityLabel="Edit tagihan"><Pencil size={16} color="#2563EB"/></TouchableOpacity>
+          </View>
           <Text style={styles.amount}>{formatCurrency(invoice.total)}</Text>
           {invoice.description ? <Text style={styles.muted}>{invoice.description}</Text> : null}
           {confirmation?.proofUrl ? (
@@ -273,14 +317,15 @@ export default function OwnerPaymentsScreen() {
       </View>
     </Modal>
 
-    <Modal visible={Boolean(selectedResident)} transparent animationType="fade" onRequestClose={() => setSelectedResident(null)}>
+    <Modal visible={Boolean(selectedResident || editingInvoice)} transparent animationType="fade" onRequestClose={closeInvoiceModal}>
       <View style={styles.modalBackdrop}><View style={styles.modalCard}>
-        <Text style={styles.modalTitle}>Buat tagihan</Text><Text style={styles.muted}>{selectedResident?.full_name} · Kamar {selectedResident?.room ?? '—'}</Text>
+        <Text style={styles.modalTitle}>{editingInvoice ? 'Edit tagihan' : 'Buat tagihan'}</Text>
+        <Text style={styles.muted}>{editingInvoice ? `${residentNames[editingInvoice.resident_id] ?? 'Penghuni'} · ${editingInvoice.period}` : `${selectedResident?.full_name} · Kamar ${selectedResident?.room ?? '—'}`}</Text>
         <TextInput style={styles.input} value={period} onChangeText={setPeriod} placeholder="Periode, contoh: Desember 2026" placeholderTextColor="#94A3B8" />
         <TextInput style={styles.input} value={total} onChangeText={setTotal} placeholder="Nominal, contoh: 750000" placeholderTextColor="#94A3B8" keyboardType="number-pad" />
         <TextInput style={styles.input} value={dueDate} onChangeText={setDueDate} placeholder="Jatuh tempo: YYYY-MM-DD" placeholderTextColor="#94A3B8" />
         <TextInput style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Keterangan (opsional)" placeholderTextColor="#94A3B8" multiline maxLength={500} />
-        <View style={styles.modalActions}><TouchableOpacity style={styles.cancelButton} onPress={() => setSelectedResident(null)}><Text style={styles.cancelText}>Batal</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton} disabled={saving} onPress={createInvoice}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><Send size={15} color="#FFFFFF"/><Text style={styles.primaryText}>Terbitkan</Text></>}</TouchableOpacity></View>
+        <View style={styles.modalActions}><TouchableOpacity style={styles.cancelButton} onPress={closeInvoiceModal}><Text style={styles.cancelText}>Batal</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton} disabled={saving} onPress={saveInvoice}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><Send size={15} color="#FFFFFF"/><Text style={styles.primaryText}>{editingInvoice ? 'Simpan' : 'Terbitkan'}</Text></>}</TouchableOpacity></View>
       </View></View>
     </Modal>
   </SafeAreaView>;
@@ -301,7 +346,7 @@ const styles = StyleSheet.create({
   remindAllBtn: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, borderWidth: 1, borderColor: '#F59E0B', backgroundColor: '#FEF3C7' },
   remindAllText: { color: '#B45309', fontSize: 12, fontWeight: '800' },
   sectionHead: { gap: 3 }, sectionTitle: { marginTop: 4, color: '#0F172A', fontSize: 15, fontWeight: '800' }, residentCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, residentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#EFF6FF' }, residentInfo: { flex: 1, gap: 2 }, cardTitle: { color: '#0F172A', fontSize: 13, fontWeight: '800' }, smallButton: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#2563EB' }, smallButtonText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  invoiceCard: { padding: 15, gap: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, invoiceTop: { flexDirection: 'row', alignItems: 'center', gap: 10 }, receiptIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#EFF6FF' }, invoiceHeading: { flex: 1, gap: 2 }, amount: { color: '#1E40AF', fontSize: 22, fontWeight: '900' },
+  invoiceCard: { padding: 15, gap: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, invoiceTop: { flexDirection: 'row', alignItems: 'center', gap: 10 }, receiptIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#EFF6FF' }, invoiceHeading: { flex: 1, gap: 2 }, editInvoiceBtn: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }, amount: { color: '#1E40AF', fontSize: 22, fontWeight: '900' },
   proofBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
   proofThumb: { width: 64, height: 64, borderRadius: 9, backgroundColor: '#E2E8F0' },
   proofTitle: { color: '#0F172A', fontSize: 12, fontWeight: '800', marginBottom: 2 },

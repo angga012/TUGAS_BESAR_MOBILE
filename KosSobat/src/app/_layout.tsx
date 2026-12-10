@@ -58,6 +58,7 @@ export default function RootLayout() {
         <Stack.Screen name="location" options={{ headerShown: false }} />
         <Stack.Screen name="rooms" options={{ headerShown: false }} />
         <Stack.Screen name="announcements" options={{ headerShown: false }} />
+        <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="forum" options={{ headerShown: false }} />
         <Stack.Screen name="profile" options={{ headerShown: false }} />
         <Stack.Screen name="owner-home" options={{ headerShown: false }} />

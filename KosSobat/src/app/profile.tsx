@@ -72,17 +72,17 @@ export default function ProfileScreen() {
 
         if (active) {
           const nextProfile = {
-          id: data?.id ?? user.id,
-          name: data?.name ?? user.user_metadata?.name ?? user.email?.split('@')[0] ?? 'Nama belum tersedia',
-          phone: data?.phone ?? user.user_metadata?.phone ?? null,
-          role: data?.role ?? user.user_metadata?.role ?? 'penghuni',
-          room: user.user_metadata?.room ?? data?.room ?? null,
-          floor: user.user_metadata?.floor ?? data?.floor ?? null,
-          boarding_house_name: user.user_metadata?.boarding_house_name ?? data?.boarding_house_name ?? null,
-          created_at: data?.created_at ?? user.created_at,
-          email: user.email ?? '',
-          activityStatus: user.user_metadata?.activity_status ?? null,
-          institution: user.user_metadata?.institution ?? null,
+            id: data?.id ?? user.id,
+            name: data?.name ?? user.user_metadata?.name ?? user.email?.split('@')[0] ?? 'Nama belum tersedia',
+            phone: data?.phone ?? user.user_metadata?.phone ?? null,
+            role: data?.role ?? user.user_metadata?.role ?? 'penghuni',
+            room: user.user_metadata?.room ?? data?.room ?? null,
+            floor: user.user_metadata?.floor ?? data?.floor ?? null,
+            boarding_house_name: user.user_metadata?.boarding_house_name ?? data?.boarding_house_name ?? null,
+            created_at: data?.created_at ?? user.created_at,
+            email: user.email ?? '',
+            activityStatus: user.user_metadata?.activity_status ?? null,
+            institution: user.user_metadata?.institution ?? null,
           };
           setProfile(nextProfile);
           setHousingName(nextProfile.boarding_house_name ?? '');
@@ -167,7 +167,7 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={styles.circleBtn}
             activeOpacity={0.7}
-            onPress={() => router.push('/announcements')}>
+            onPress={() => router.push('/notifications' as any)}>
             <Bell size={18} color="#0F172A" />
           </TouchableOpacity>
           <TouchableOpacity

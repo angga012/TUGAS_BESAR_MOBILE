@@ -55,7 +55,7 @@ export default function BerandaPenghuniScreen() {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.notifBtn} activeOpacity={0.7} onPress={() => router.push('/announcements' as any)}>
+        <TouchableOpacity style={styles.notifBtn} activeOpacity={0.7} onPress={() => router.push('/notifications' as any)}>
           <Bell size={20} color="#0F172A" />
         </TouchableOpacity>
       </View>
