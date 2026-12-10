@@ -98,9 +98,6 @@ export default function BerandaPenghuniScreen() {
                 <View style={styles.brandPill}>
                   <Text style={styles.brandPillText}>KOSKU</Text>
                 </View>
-                <TouchableOpacity style={styles.editBtn} activeOpacity={0.7}>
-                  <Edit2 size={13} color="#FFFFFF" />
-                </TouchableOpacity>
               </View>
 
               <Text style={styles.greetingTitle}>
