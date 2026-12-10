@@ -1,12 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSupabase } from './supabase';
 import { notifyAppEvent } from './notification';
+import { removePaymentProof, uploadPaymentProof, type PaymentProofPhoto } from './paymentProof';
 
 const CACHE_PREFIX = 'kossobat:cache:';
 const PAYMENT_QUEUE_PREFIX = 'kossobat:queue:payment-confirmations:';
 
 type CacheRecord<T> = { savedAt: string; data: T };
-export type PendingPaymentConfirmation = { invoice_id: string; resident_id: string; payment_method: string };
+export type PendingPaymentConfirmation = {
+  invoice_id: string;
+  resident_id: string;
+  payment_method: string;
+  proof?: PaymentProofPhoto | null;
+};
 
 export async function readOfflineCache<T>(key: string): Promise<CacheRecord<T> | null> {
   try {
@@ -84,11 +90,27 @@ async function syncQueuedPayments(): Promise<void> {
         .select('id').eq('invoice_id', payment.invoice_id).eq('resident_id', user.id).limit(1);
       if (lookupError) throw lookupError;
       if (!existing?.length) {
-        const { data: created, error: insertError } = await supabase.from('payment_confirmations').insert(payment).select('id').single();
-        if (insertError) {
-          if ((insertError as { code?: string }).code !== '23505') throw insertError;
-        } else {
-          void notifyAppEvent('payment_confirmation', created.id);
+        let uploadedProofPath: string | null = null;
+        try {
+          if (payment.proof) {
+            uploadedProofPath = await uploadPaymentProof(user.id, payment.proof);
+          }
+          const payload = {
+            invoice_id: payment.invoice_id,
+            resident_id: payment.resident_id,
+            payment_method: payment.payment_method,
+            ...(uploadedProofPath ? { proof_path: uploadedProofPath } : {}),
+          };
+          const { data: created, error: insertError } = await supabase.from('payment_confirmations').insert(payload).select('id').single();
+          if (insertError) {
+            if ((insertError as { code?: string }).code !== '23505') throw insertError;
+          } else {
+            void notifyAppEvent('payment_confirmation', created.id);
+          }
+          uploadedProofPath = null;
+        } catch (uploadOrInsertError) {
+          if (uploadedProofPath) await removePaymentProof(uploadedProofPath);
+          throw uploadOrInsertError;
         }
       }
     } catch (syncError) {

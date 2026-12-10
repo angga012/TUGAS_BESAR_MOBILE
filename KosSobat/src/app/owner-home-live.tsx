@@ -1,9 +1,17 @@
 import { router } from 'expo-router';
-import { Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
+import { AlertTriangle, Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
+import {
+  findUnpaidResidentsForMonth,
+  getCurrentMonthContext,
+  notifyOwnerUnpaidResidentsOncePerDay,
+  type ReminderInvoice,
+  type ReminderResident,
+  type UnpaidResidentReminder,
+} from '../services/paymentReminder';
 
 type Property = { id: string; name: string; address: string; type: string; room_count: number; floor_count: number };
 
@@ -19,6 +27,7 @@ export default function OwnerHomeScreen() {
   const [property, setProperty] = useState<Property | null>(null);
   const [totalIncome, setTotalIncome] = useState(0);
   const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
+  const [unpaidReminders, setUnpaidReminders] = useState<UnpaidResidentReminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,21 +50,35 @@ export default function OwnerHomeScreen() {
       if (!data) {
         setTotalIncome(0);
         setPaidInvoiceCount(0);
+        setUnpaidReminders([]);
       } else {
         const { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id').eq('property_id', data.id);
+          .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
         if (residentsError) throw residentsError;
-        const residentIds = (residents ?? []).map((resident) => resident.id);
+        const residentList = (residents ?? []) as ReminderResident[];
+        const residentIds = residentList.map((resident) => resident.id);
         if (!residentIds.length) {
           setTotalIncome(0);
           setPaidInvoiceCount(0);
+          setUnpaidReminders([]);
         } else {
-          const { data: paidInvoices, error: invoicesError } = await supabase.from('invoices')
-            .select('total').eq('status', 'paid').in('resident_id', residentIds);
+          const { data: allInvoices, error: invoicesError } = await supabase.from('invoices')
+            .select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds);
           if (invoicesError) throw invoicesError;
-          const paid = paidInvoices ?? [];
+          const invoiceList = (allInvoices ?? []) as ReminderInvoice[];
+          const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
           setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
           setPaidInvoiceCount(paid.length);
+
+          const invoiceIds = invoiceList.map((invoice) => invoice.id);
+          const { data: confirmations, error: confError } = invoiceIds.length
+            ? await supabase.from('payment_confirmations').select('invoice_id').in('invoice_id', invoiceIds)
+            : { data: [], error: null };
+          if (confError) throw confError;
+          const pendingIds = new Set((confirmations ?? []).map((item) => item.invoice_id));
+          const reminders = findUnpaidResidentsForMonth(residentList, invoiceList, pendingIds);
+          setUnpaidReminders(reminders);
+          void notifyOwnerUnpaidResidentsOncePerDay(reminders);
         }
       }
     } catch (loadError) {
@@ -69,6 +92,7 @@ export default function OwnerHomeScreen() {
   useEffect(() => { void load(); }, [load]);
 
   const firstName = ownerName.trim().split(/\s+/)[0] || 'Pemilik';
+  const monthLabel = getCurrentMonthContext().monthLabel;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -136,6 +160,30 @@ export default function OwnerHomeScreen() {
                 </TouchableOpacity>
               </View>
             </View>
+
+            {unpaidReminders.length > 0 ? (
+              <View style={styles.reminderCard}>
+                <View style={styles.reminderTop}>
+                  <View style={styles.reminderIcon}><AlertTriangle size={18} color="#B45309" /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.reminderTitle}>Pengingat tagihan · {monthLabel}</Text>
+                    <Text style={styles.reminderSub}>{unpaidReminders.length} penghuni belum melakukan pembayaran bulan ini.</Text>
+                  </View>
+                </View>
+                {unpaidReminders.slice(0, 4).map((item) => (
+                  <Text key={item.resident.id} style={styles.reminderItem}>
+                    • {item.resident.full_name}{item.resident.room ? ` (Kamar ${item.resident.room})` : ''} — {item.status === 'belum_ditagih' ? 'belum dibuatkan tagihan' : 'belum bayar'}
+                  </Text>
+                ))}
+                {unpaidReminders.length > 4 ? (
+                  <Text style={styles.reminderSub}>+{unpaidReminders.length - 4} penghuni lainnya</Text>
+                ) : null}
+                <TouchableOpacity style={styles.reminderButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
+                  <Text style={styles.reminderButtonText}>Beri Info / Kelola Tagihan</Text>
+                  <ChevronRight size={15} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             <View style={styles.statsRow}>
               <View style={styles.statCard}>
@@ -221,6 +269,14 @@ const styles = StyleSheet.create({
   incomeAmount: { color: '#0F172A', fontSize: 22, fontWeight: '900' },
   incomeDetailButton: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: '#2563EB' },
   incomeDetailText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  reminderCard: { padding: 15, borderRadius: 18, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', gap: 7 },
+  reminderTop: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 },
+  reminderIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  reminderTitle: { color: '#92400E', fontSize: 14, fontWeight: '800' },
+  reminderSub: { color: '#B45309', fontSize: 11, lineHeight: 16 },
+  reminderItem: { color: '#78350F', fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  reminderButton: { marginTop: 4, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 11, backgroundColor: '#D97706' },
+  reminderButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   statsRow: { flexDirection: 'row', gap: 12 },
   statCard: { flex: 1, minHeight: 126, justifyContent: 'center', padding: 14, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
   statIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },

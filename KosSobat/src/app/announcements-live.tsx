@@ -1,10 +1,16 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, CalendarDays, ChevronRight, ClipboardList, Info, Megaphone, Receipt, RefreshCw } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeft, Bell, CalendarDays, ChevronRight, ClipboardList, Info, Megaphone, Receipt, RefreshCw } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { isAllowedOwnerEmail } from '../services/supabaseAuth';
+import {
+  findUnpaidResidentsForMonth,
+  getCurrentMonthContext,
+  type ReminderInvoice,
+  type ReminderResident,
+} from '../services/paymentReminder';
 
 type Announcement = {
   id: string;
@@ -17,7 +23,7 @@ type Announcement = {
 };
 type ResidentNotice = {
   id: string;
-  kind: 'laporan' | 'pembayaran';
+  kind: 'laporan' | 'pembayaran' | 'pengingat';
   title: string;
   content: string;
   created_at: string;
@@ -64,9 +70,10 @@ export default function AnnouncementsScreen() {
         if (!propertyId) throw new Error('Properti kos belum terhubung dengan akun pemilik.');
 
         const { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id, full_name').eq('property_id', propertyId);
+          .select('id, full_name, room, floor').eq('property_id', propertyId);
         if (residentsError) throw residentsError;
-        const names = Object.fromEntries((residents ?? []).map((resident) => [resident.id, resident.full_name]));
+        const residentList = (residents ?? []) as ReminderResident[];
+        const names = Object.fromEntries(residentList.map((resident) => [resident.id, resident.full_name]));
         const residentIds = Object.keys(names);
         if (!residentIds.length) {
           setResidentNotices([]);
@@ -77,18 +84,33 @@ export default function AnnouncementsScreen() {
         const [reportsResult, invoicesResult] = await Promise.all([
           supabase.from('maintenance_reports').select('id, resident_id, title, description, created_at')
             .eq('property_id', propertyId).order('created_at', { ascending: false }),
-          supabase.from('invoices').select('id, resident_id, period').in('resident_id', residentIds),
+          supabase.from('invoices').select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds),
         ]);
         if (reportsResult.error) throw reportsResult.error;
         if (invoicesResult.error) throw invoicesResult.error;
 
-        const invoices = invoicesResult.data ?? [];
+        const invoices = (invoicesResult.data ?? []) as ReminderInvoice[];
         const invoiceIds = invoices.map((invoice) => invoice.id);
         const confirmationsResult = invoiceIds.length
           ? await supabase.from('payment_confirmations').select('id, invoice_id, resident_id, submitted_at')
               .in('invoice_id', invoiceIds).order('submitted_at', { ascending: false })
           : { data: [], error: null };
         if (confirmationsResult.error) throw confirmationsResult.error;
+
+        const { monthLabel } = getCurrentMonthContext();
+        const pendingIds = new Set((confirmationsResult.data ?? []).map((item) => item.invoice_id));
+        const unpaidReminders = findUnpaidResidentsForMonth(residentList, invoices, pendingIds);
+        const reminderTimestamp = new Date().toISOString();
+        const reminderNotices: ResidentNotice[] = unpaidReminders.map((item) => ({
+          id: 'unpaid-reminder-' + item.resident.id,
+          kind: 'pengingat',
+          title: `Pengingat ${monthLabel}: ${item.resident.full_name} belum bayar`,
+          content: item.status === 'belum_ditagih'
+            ? `Penghuni${item.resident.room ? ' kamar ' + item.resident.room : ''} belum dibuatkan tagihan bulan ${monthLabel}. Segera terbitkan tagihan.`
+            : `Tagihan bulan ${item.period || monthLabel} belum dibayar. Ketuk untuk mengingatkan penghuni.`,
+          created_at: reminderTimestamp,
+          route: '/owner-payments',
+        }));
 
         const periods = Object.fromEntries(invoices.map((invoice) => [invoice.id, invoice.period]));
         const reportNotices: ResidentNotice[] = (reportsResult.data ?? []).map((report) => ({
@@ -103,11 +125,14 @@ export default function AnnouncementsScreen() {
           id: 'payment-' + confirmation.id,
           kind: 'pembayaran',
           title: 'Konfirmasi pembayaran',
-          content: (names[confirmation.resident_id] ?? 'Penghuni') + ' mengirim konfirmasi untuk tagihan ' + (periods[confirmation.invoice_id] ?? '') + '.',
+          content: (names[confirmation.resident_id] ?? 'Penghuni') + ' mengirim bukti/konfirmasi untuk tagihan ' + (periods[confirmation.invoice_id] ?? '') + '.',
           created_at: confirmation.submitted_at,
           route: '/owner-payments',
         }));
-        setResidentNotices([...reportNotices, ...paymentNotices].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
+        setResidentNotices([
+          ...reminderNotices,
+          ...[...reportNotices, ...paymentNotices].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
+        ]);
         setItems([]);
         return;
       }
@@ -169,11 +194,15 @@ export default function AnnouncementsScreen() {
         ) : residentNotices.map((notice) => (
           <TouchableOpacity key={notice.id} style={styles.card} onPress={() => router.push(notice.route)} accessibilityRole="button">
             <View style={styles.cardHeading}>
-              <View style={[styles.categoryIcon, notice.kind === 'pembayaran' && styles.paymentIcon]}>
-                {notice.kind === 'laporan' ? <ClipboardList size={18} color="#DC2626" /> : <Receipt size={18} color="#15803D" />}
+              <View style={[styles.categoryIcon, notice.kind === 'pembayaran' && styles.paymentIcon, notice.kind === 'pengingat' && styles.reminderIcon]}>
+                {notice.kind === 'laporan'
+                  ? <ClipboardList size={18} color="#DC2626" />
+                  : notice.kind === 'pengingat'
+                    ? <AlertTriangle size={18} color="#B45309" />
+                    : <Receipt size={18} color="#15803D" />}
               </View>
               <View style={styles.cardHeadingText}>
-                <Text style={styles.category}>{notice.kind === 'laporan' ? 'LAPORAN PENGHUNI' : 'PEMBAYARAN PENGHUNI'}</Text>
+                <Text style={styles.category}>{notice.kind === 'laporan' ? 'LAPORAN PENGHUNI' : notice.kind === 'pengingat' ? 'PENGINGAT PEMBAYARAN' : 'PEMBAYARAN PENGHUNI'}</Text>
                 <Text style={styles.date}>{new Date(notice.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</Text>
               </View>
               <ChevronRight size={18} color="#94A3B8" />
@@ -221,6 +250,7 @@ const styles = StyleSheet.create({
   categoryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#FEF2F2', alignItems: 'center', justifyContent: 'center' },
   importantIcon: { backgroundColor: '#FEF2F2' },
   paymentIcon: { backgroundColor: '#DCFCE7' },
+  reminderIcon: { backgroundColor: '#FEF3C7' },
   cardHeadingText: { flex: 1, gap: 3 },
   category: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5, color: '#2563EB' },
   date: { fontSize: 11, color: '#64748B' },

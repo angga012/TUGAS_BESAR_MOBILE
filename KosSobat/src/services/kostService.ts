@@ -8,6 +8,7 @@ import { DashboardData } from '../types/api';
 import { getSupabase } from './supabase';
 import { notifyAppEvent } from './notification';
 import { isNetworkError, queuePaymentConfirmation } from './offlineStorage';
+import { paymentProofErrorMessage, removePaymentProof, uploadPaymentProof, type PaymentProofPhoto } from './paymentProof';
 
 /**
  * Mengambil data ringkasan dashboard penghuni.
@@ -95,28 +96,48 @@ export async function getDashboardData(): Promise<DashboardData> {
   };
 }
 
-export async function submitPaymentConfirmation(invoiceId: string, paymentMethod: string) {
+export async function submitPaymentConfirmation(
+  invoiceId: string,
+  paymentMethod: string,
+  proof?: PaymentProofPhoto | null,
+) {
   const supabase = getSupabase();
   const authResult = await (supabase.auth.getSession?.() ?? supabase.auth.getUser());
   const { data: authData, error: authError } = authResult;
   if (authError) throw authError;
-  const user = 'session' in authData ? authData.session?.user : authData.user;
+  const user = authData && 'session' in authData
+    ? authData.session?.user
+    : (authData as { user?: { id: string } | null } | null)?.user;
   if (!user) throw new Error('Silakan masuk sebelum mengirim konfirmasi pembayaran.');
 
-  const confirmation = { invoice_id: invoiceId, resident_id: user.id, payment_method: paymentMethod };
+  const baseConfirmation = { invoice_id: invoiceId, resident_id: user.id, payment_method: paymentMethod };
+  let uploadedProofPath: string | null = null;
   try {
-    const { data: created, error } = await supabase.from('payment_confirmations').insert(confirmation).select('id').single();
+    if (proof) {
+      uploadedProofPath = await uploadPaymentProof(user.id, proof);
+    }
+    const payload = uploadedProofPath
+      ? { ...baseConfirmation, proof_path: uploadedProofPath }
+      : baseConfirmation;
+    const { data: created, error } = await supabase.from('payment_confirmations').insert(payload).select('id').single();
     if (error) {
       if ((error as { code?: string }).code === '23505') {
+        uploadedProofPath = null;
         return { success: true, queued: false, message: 'Konfirmasi pembayaran berhasil dikirim.' };
       }
       throw error;
     }
+    uploadedProofPath = null;
     void notifyAppEvent('payment_confirmation', created.id);
-    return { success: true, queued: false, message: 'Konfirmasi pembayaran berhasil dikirim.' };
+    return { success: true, queued: false, message: 'Konfirmasi dan bukti pembayaran berhasil dikirim.' };
   } catch (error) {
-    if (!isNetworkError(error)) throw error;
-    await queuePaymentConfirmation(confirmation);
+    if (uploadedProofPath) {
+      await removePaymentProof(uploadedProofPath);
+    }
+    if (!isNetworkError(error)) {
+      throw new Error(paymentProofErrorMessage(error, 'Konfirmasi pembayaran gagal dikirim.'));
+    }
+    await queuePaymentConfirmation(proof ? { ...baseConfirmation, proof } : baseConfirmation);
     return { success: true, queued: true, message: 'Konfirmasi disimpan di perangkat dan menunggu koneksi.' };
   }
 }

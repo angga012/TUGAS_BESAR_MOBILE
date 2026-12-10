@@ -100,6 +100,7 @@ export type Database = {
         invoice_id: string;
         resident_id: string;
         payment_method: string;
+        proof_path: string | null;
         submitted_at: string;
       }, 'invoice_id' | 'resident_id' | 'payment_method'>;
       chat_messages: Table<{

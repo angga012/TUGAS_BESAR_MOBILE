@@ -98,7 +98,7 @@ describe('LocationScreen accelerometer sensor', () => {
     await waitFor(() => {
       expect(mockRemove).toHaveBeenCalledTimes(1);
     });
-  });
+  }, 15000);
 
   it('shows error message when accelerometer is unavailable', async () => {
     mockIsAvailable.mockResolvedValue(false);

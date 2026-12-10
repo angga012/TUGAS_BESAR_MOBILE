@@ -1,22 +1,33 @@
 import { router } from 'expo-router';
-import { ArrowLeft, CheckCircle2, Clock3, Plus, Receipt, RefreshCw, Send, UserRound } from 'lucide-react-native';
+import { AlertTriangle, ArrowLeft, BellRing, CheckCircle2, Clock3, Plus, Receipt, RefreshCw, Send, UserRound, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import { notifyAppEvent } from '../services/notification';
+import { verifySingleOwnerSession } from '../services/supabaseAuth';
+import { createPaymentProofSignedUrl, paymentProofErrorMessage } from '../services/paymentProof';
+import {
+  findUnpaidResidentsForMonth,
+  getCurrentMonthContext,
+  notifyOwnerUnpaidResidentsOncePerDay,
+  sendPaymentReminderToResident,
+  type UnpaidResidentReminder,
+} from '../services/paymentReminder';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
 type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string };
-type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string };
+type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string; proof_path: string | null; proofUrl?: string | null };
 
 export default function OwnerPaymentsScreen() {
+  const [ownerId, setOwnerId] = useState('');
   const [residents, setResidents] = useState<Resident[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
   const [selectedResident, setSelectedResident] = useState<Resident | null>(null);
-  const [period, setPeriod] = useState(new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }));
+  const [previewProofUrl, setPreviewProofUrl] = useState<string | null>(null);
+  const [remindingId, setRemindingId] = useState<string | null>(null);
+  const [period, setPeriod] = useState(getCurrentMonthContext().monthLabel);
   const [total, setTotal] = useState('');
   const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
@@ -24,14 +35,31 @@ export default function OwnerPaymentsScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const monthLabel = useMemo(() => getCurrentMonthContext().monthLabel, []);
   const residentNames = useMemo(() => Object.fromEntries(residents.map((resident) => [resident.id, resident.full_name])), [residents]);
   const pendingInvoiceIds = useMemo(() => new Set(confirmations.map((item) => item.invoice_id)), [confirmations]);
+  const latestConfirmationByInvoice = useMemo(() => {
+    const map = new Map<string, Confirmation>();
+    for (const item of confirmations) {
+      if (!map.has(item.invoice_id)) map.set(item.invoice_id, item);
+    }
+    return map;
+  }, [confirmations]);
+  const unpaidReminders = useMemo(
+    () => findUnpaidResidentsForMonth(residents, invoices, pendingInvoiceIds),
+    [residents, invoices, pendingInvoiceIds],
+  );
+  const unconfirmedUnpaidReminders = useMemo(
+    () => unpaidReminders.filter((item) => item.status === 'belum_bayar'),
+    [unpaidReminders],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const { supabase, user } = await verifySingleOwnerSession();
+      setOwnerId(user.id);
       const { data: property, error: propertyError } = await supabase
         .from('properties')
         .select('id')
@@ -60,13 +88,29 @@ export default function OwnerPaymentsScreen() {
       const invoiceIds = invoiceList.map((invoice) => invoice.id);
       if (invoiceIds.length === 0) {
         setConfirmations([]);
+        const computedReminders = findUnpaidResidentsForMonth(residentList, invoiceList, new Set());
+        void notifyOwnerUnpaidResidentsOncePerDay(computedReminders);
         return;
       }
-      const { data: confirmationRows, error: confirmationError } = await supabase.from('payment_confirmations').select('invoice_id, resident_id, submitted_at').in('invoice_id', invoiceIds);
+      const { data: confirmationRows, error: confirmationError } = await supabase
+        .from('payment_confirmations')
+        .select('invoice_id, resident_id, submitted_at, proof_path')
+        .in('invoice_id', invoiceIds)
+        .order('submitted_at', { ascending: false });
       if (confirmationError) throw confirmationError;
-      setConfirmations((confirmationRows ?? []) as Confirmation[]);
+      const confirmationsWithProof = await Promise.all(((confirmationRows ?? []) as Confirmation[]).map(async (item) => ({
+        ...item,
+        proofUrl: await createPaymentProofSignedUrl(item.proof_path),
+      })));
+      setConfirmations(confirmationsWithProof);
+      const computedReminders = findUnpaidResidentsForMonth(
+        residentList,
+        invoiceList,
+        new Set(confirmationsWithProof.map((item) => item.invoice_id)),
+      );
+      void notifyOwnerUnpaidResidentsOncePerDay(computedReminders);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Data tagihan gagal dimuat.');
+      setError(paymentProofErrorMessage(loadError, 'Data tagihan gagal dimuat.'));
       setInvoices([]);
       setResidents([]);
       setConfirmations([]);
@@ -120,6 +164,32 @@ export default function OwnerPaymentsScreen() {
     }
   };
 
+  const remindResident = async (reminder: UnpaidResidentReminder) => {
+    if (!ownerId) return;
+    setRemindingId(reminder.resident.id);
+    try {
+      await sendPaymentReminderToResident(ownerId, reminder, monthLabel);
+      Alert.alert('Pengingat terkirim', `Informasi tagihan bulan ${monthLabel} telah dikirim ke ${reminder.resident.full_name} melalui chat dan notifikasi.`);
+    } catch (remindError) {
+      Alert.alert('Gagal mengirim pengingat', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
+    } finally {
+      setRemindingId(null);
+    }
+  };
+
+  const remindAllUnpaid = async () => {
+    if (!ownerId || unconfirmedUnpaidReminders.length === 0) return;
+    setRemindingId('ALL');
+    try {
+      await Promise.all(unconfirmedUnpaidReminders.map((item) => sendPaymentReminderToResident(ownerId, item, monthLabel)));
+      Alert.alert('Pengingat terkirim', `Pesan pengingat pembayaran ${monthLabel} berhasil dikirim ke ${unconfirmedUnpaidReminders.length} penghuni.`);
+    } catch (remindError) {
+      Alert.alert('Sebagian pengingat gagal dikirim', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
+    } finally {
+      setRemindingId(null);
+    }
+  };
+
   const formatCurrency = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`;
   const formatDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -131,8 +201,38 @@ export default function OwnerPaymentsScreen() {
       <TouchableOpacity style={styles.icon} onPress={load} accessibilityRole="button" accessibilityLabel="Muat ulang"><RefreshCw size={17} color="#2563EB" /></TouchableOpacity>
     </View>
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.primaryButton} onPress={load}><Text style={styles.primaryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
+      {residents.length > 0 && unpaidReminders.length > 0 ? <View style={styles.reminderCard}>
+        <View style={styles.reminderHeader}>
+          <View style={styles.reminderIcon}><AlertTriangle size={18} color="#B45309" /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.reminderTitle}>Pengingat otomatis · {monthLabel}</Text>
+            <Text style={styles.reminderSubtitle}>{unpaidReminders.length} penghuni belum menyelesaikan pembayaran bulan ini.</Text>
+          </View>
+        </View>
+        {unpaidReminders.map((item) => <View key={item.resident.id} style={styles.reminderRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{item.resident.full_name} {item.resident.room ? `· Kamar ${item.resident.room}` : ''}</Text>
+            <Text style={styles.reminderStatus}>{item.status === 'belum_ditagih' ? 'Belum dibuatkan tagihan bulan ini' : `Belum bayar (${formatCurrency(item.total ?? 0)})`}</Text>
+          </View>
+          {item.status === 'belum_ditagih' ? (
+            <TouchableOpacity style={styles.reminderActionBtn} onPress={() => { setPeriod(monthLabel); setSelectedResident(item.resident); }}>
+              <Plus size={13} color="#FFFFFF" /><Text style={styles.smallButtonText}>Buat tagihan</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.remindBtn} disabled={remindingId !== null} onPress={() => void remindResident(item)}>
+              {remindingId === item.resident.id ? <ActivityIndicator size="small" color="#FFFFFF" /> : <><BellRing size={13} color="#FFFFFF" /><Text style={styles.smallButtonText}>Ingatkan</Text></>}
+            </TouchableOpacity>
+          )}
+        </View>)}
+        {unconfirmedUnpaidReminders.length > 1 ? (
+          <TouchableOpacity style={styles.remindAllBtn} disabled={remindingId !== null} onPress={() => void remindAllUnpaid()}>
+            {remindingId === 'ALL' ? <ActivityIndicator size="small" color="#B45309" /> : <><BellRing size={14} color="#B45309" /><Text style={styles.remindAllText}>Ingatkan semua yang belum bayar ({unconfirmedUnpaidReminders.length})</Text></>}
+          </TouchableOpacity>
+        ) : null}
+      </View> : null}
+
       <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Daftar penghuni ({residents.length})</Text><Text style={styles.muted}>Tagihan akan dikirim ke akun penghuni yang dipilih.</Text></View>
-      {residents.length === 0 ? <View style={styles.empty}><UserRound size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada penghuni</Text><Text style={styles.muted}>Penghuni akan muncul setelah mendaftar dengan nama kos yang sama.</Text></View> : residents.map((resident) => <View style={styles.residentCard} key={resident.id}>
+      {residents.length === 0 ? <View style={styles.empty}><UserRound size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada penghuni</Text><Text style={styles.muted}>Penghuni akan muncul setelah mendaftar ke kos Anda.</Text></View> : residents.map((resident) => <View style={styles.residentCard} key={resident.id}>
         <View style={styles.residentIcon}><UserRound size={18} color="#2563EB" /></View>
         <View style={styles.residentInfo}><Text style={styles.cardTitle}>{resident.full_name}</Text><Text style={styles.muted}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text></View>
         <TouchableOpacity style={styles.smallButton} onPress={() => setSelectedResident(resident)}><Plus size={15} color="#FFFFFF"/><Text style={styles.smallButtonText}>Buat tagihan</Text></TouchableOpacity>
@@ -142,15 +242,36 @@ export default function OwnerPaymentsScreen() {
       {invoices.length === 0 ? <View style={styles.empty}><Receipt size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada tagihan</Text><Text style={styles.muted}>Tagihan yang dibuat akan tampil di sini dan di akun penghuni.</Text></View> : invoices.map((invoice) => {
         const isPaid = invoice.status === 'paid';
         const isPending = !isPaid && pendingInvoiceIds.has(invoice.id);
+        const confirmation = latestConfirmationByInvoice.get(invoice.id);
         return <View key={invoice.id} style={styles.invoiceCard}>
           <View style={styles.invoiceTop}><View style={styles.receiptIcon}><Receipt size={18} color="#2563EB"/></View><View style={styles.invoiceHeading}><Text style={styles.cardTitle}>{residentNames[invoice.resident_id] ?? 'Penghuni'}</Text><Text style={styles.muted}>{invoice.period} · Jatuh tempo {formatDate(invoice.due_date)}</Text></View></View>
           <Text style={styles.amount}>{formatCurrency(invoice.total)}</Text>
           {invoice.description ? <Text style={styles.muted}>{invoice.description}</Text> : null}
+          {confirmation?.proofUrl ? (
+            <TouchableOpacity style={styles.proofBox} activeOpacity={0.85} onPress={() => setPreviewProofUrl(confirmation.proofUrl ?? null)}>
+              <Image source={{ uri: confirmation.proofUrl }} style={styles.proofThumb} resizeMode="cover" accessibilityLabel={'Bukti pembayaran ' + (residentNames[invoice.resident_id] ?? 'Penghuni')} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.proofTitle}>Bukti pembayaran penghuni</Text>
+                <Text style={styles.muted}>Dikirim {new Date(confirmation.submitted_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}. Ketuk untuk memperbesar.</Text>
+              </View>
+            </TouchableOpacity>
+          ) : confirmation ? (
+            <Text style={styles.muted}>Konfirmasi dikirim {new Date(confirmation.submitted_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} (tanpa lampiran foto).</Text>
+          ) : null}
           <View style={styles.statusRow}><Clock3 size={15} color={isPaid ? '#15803D' : isPending ? '#B45309' : '#64748B'}/><Text style={[styles.statusText, isPaid ? styles.paidText : isPending ? styles.pendingText : null]}>{isPaid ? 'Lunas' : isPending ? 'Menunggu verifikasi pembayaran' : 'Belum dibayar'}</Text></View>
           {isPending ? <TouchableOpacity style={styles.markPaid} disabled={saving} onPress={() => markPaid(invoice)}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><CheckCircle2 size={16} color="#FFFFFF"/><Text style={styles.smallButtonText}>Konfirmasi lunas</Text></>}</TouchableOpacity> : null}
         </View>;
       })}
     </ScrollView>}
+
+    <Modal visible={Boolean(previewProofUrl)} transparent animationType="fade" onRequestClose={() => setPreviewProofUrl(null)}>
+      <View style={styles.proofModalBackdrop}>
+        <TouchableOpacity style={styles.proofModalClose} onPress={() => setPreviewProofUrl(null)} accessibilityRole="button" accessibilityLabel="Tutup pratinjau bukti">
+          <X size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+        {previewProofUrl ? <Image source={{ uri: previewProofUrl }} style={styles.proofModalImage} resizeMode="contain" /> : null}
+      </View>
+    </Modal>
 
     <Modal visible={Boolean(selectedResident)} transparent animationType="fade" onRequestClose={() => setSelectedResident(null)}>
       <View style={styles.modalBackdrop}><View style={styles.modalCard}>
@@ -167,8 +288,27 @@ export default function OwnerPaymentsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' }, header: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' }, icon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, headerTitle: { flex: 1 }, heading: { color: '#0F172A', fontSize: 16, fontWeight: '800' }, muted: { color: '#64748B', fontSize: 12, lineHeight: 18 },
-  content: { padding: 16, gap: 10, paddingBottom: 32 }, sectionHead: { gap: 3 }, sectionTitle: { marginTop: 4, color: '#0F172A', fontSize: 15, fontWeight: '800' }, residentCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, residentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#EFF6FF' }, residentInfo: { flex: 1, gap: 2 }, cardTitle: { color: '#0F172A', fontSize: 13, fontWeight: '800' }, smallButton: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#2563EB' }, smallButtonText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  invoiceCard: { padding: 15, gap: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, invoiceTop: { flexDirection: 'row', alignItems: 'center', gap: 10 }, receiptIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#EFF6FF' }, invoiceHeading: { flex: 1, gap: 2 }, amount: { color: '#1E40AF', fontSize: 22, fontWeight: '900' }, statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, statusText: { color: '#475569', fontSize: 12, fontWeight: '700' }, paidText: { color: '#15803D' }, pendingText: { color: '#B45309' }, markPaid: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 10, backgroundColor: '#15803D' },
+  content: { padding: 16, gap: 10, paddingBottom: 32 },
+  reminderCard: { padding: 14, gap: 10, borderRadius: 15, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' },
+  reminderHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reminderIcon: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  reminderTitle: { color: '#92400E', fontSize: 14, fontWeight: '800' },
+  reminderSubtitle: { color: '#B45309', fontSize: 11, lineHeight: 16 },
+  reminderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#FDE68A' },
+  reminderStatus: { color: '#B45309', fontSize: 11, marginTop: 2 },
+  reminderActionBtn: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#2563EB' },
+  remindBtn: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#D97706' },
+  remindAllBtn: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 10, borderWidth: 1, borderColor: '#F59E0B', backgroundColor: '#FEF3C7' },
+  remindAllText: { color: '#B45309', fontSize: 12, fontWeight: '800' },
+  sectionHead: { gap: 3 }, sectionTitle: { marginTop: 4, color: '#0F172A', fontSize: 15, fontWeight: '800' }, residentCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, residentIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#EFF6FF' }, residentInfo: { flex: 1, gap: 2 }, cardTitle: { color: '#0F172A', fontSize: 13, fontWeight: '800' }, smallButton: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 9, backgroundColor: '#2563EB' }, smallButtonText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  invoiceCard: { padding: 15, gap: 9, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, invoiceTop: { flexDirection: 'row', alignItems: 'center', gap: 10 }, receiptIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#EFF6FF' }, invoiceHeading: { flex: 1, gap: 2 }, amount: { color: '#1E40AF', fontSize: 22, fontWeight: '900' },
+  proofBox: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
+  proofThumb: { width: 64, height: 64, borderRadius: 9, backgroundColor: '#E2E8F0' },
+  proofTitle: { color: '#0F172A', fontSize: 12, fontWeight: '800', marginBottom: 2 },
+  proofModalBackdrop: { flex: 1, backgroundColor: '#0F172AE6', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  proofModalClose: { position: 'absolute', top: 48, right: 20, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center', zIndex: 10 },
+  proofModalImage: { width: '100%', height: '80%' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, statusText: { color: '#475569', fontSize: 12, fontWeight: '700' }, paidText: { color: '#15803D' }, pendingText: { color: '#B45309' }, markPaid: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 10, backgroundColor: '#15803D' },
   empty: { minHeight: 150, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }, error: { color: '#B91C1C', fontSize: 13, textAlign: 'center' }, primaryButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 16, borderRadius: 10, backgroundColor: '#2563EB' }, primaryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   modalBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: '#0F172A88' }, modalCard: { gap: 11, padding: 18, backgroundColor: '#FFFFFF', borderRadius: 18 }, modalTitle: { color: '#0F172A', fontSize: 18, fontWeight: '900' }, input: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, color: '#0F172A', fontSize: 13 }, textarea: { minHeight: 75, paddingVertical: 10, textAlignVertical: 'top' }, modalActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 3 }, cancelButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 15 }, cancelText: { color: '#475569', fontWeight: '700', fontSize: 12 },
 });
