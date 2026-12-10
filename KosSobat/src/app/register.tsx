@@ -12,7 +12,7 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { registerApi } from '../services/supabaseAuth';
 import {
   ArrowLeft,
@@ -28,23 +28,15 @@ import {
   Eye,
   EyeOff,
   Check,
-  Key,
-  Users,
   MapPin,
   Zap,
 } from 'lucide-react-native';
 
 const APP_LOGO = require('../Prototype/logo.png');
 
-type RegisterRole = 'penghuni' | 'pemilik';
 type StatusAktivitas = 'mahasiswa' | 'karyawan';
-type TipeKos = 'putra' | 'putri' | 'campur';
 
 export default function RegisterScreen() {
-  const params = useLocalSearchParams<{ role?: string }>();
-  const [role, setRole] = useState<RegisterRole>(
-    params.role === 'pemilik' ? 'pemilik' : 'penghuni'
-  );
 
   // ==========================================
   // STATE REGISTER PENGHUNI
@@ -65,33 +57,14 @@ export default function RegisterScreen() {
   const [showKonfirmasiPenghuni, setShowKonfirmasiPenghuni] = useState(false);
   const [agreePenghuni, setAgreePenghuni] = useState(false);
 
-  // ==========================================
-  // STATE REGISTER PEMILIK KOS
-  // ==========================================
-  const [namaPemilik, setNamaPemilik] = useState('');
-  const [waPemilik, setWaPemilik] = useState('');
-  const [emailPemilik, setEmailPemilik] = useState('');
-
-  const [namaProperti, setNamaProperti] = useState('');
-  const [tipeKos, setTipeKos] = useState<TipeKos>('campur');
-  const [jumlahKamar, setJumlahKamar] = useState('');
-  const [jumlahLantai, setJumlahLantai] = useState('');
-  const [alamatProperti, setAlamatProperti] = useState(
-    ''
-  );
-
-  const [sandiPemilik, setSandiPemilik] = useState('');
-  const [konfirmasiSandiPemilik, setKonfirmasiSandiPemilik] = useState('');
-  const [showSandiPemilik, setShowSandiPemilik] = useState(false);
-  const [agreePemilik, setAgreePemilik] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   // Submit Handler Penghuni
   const handleRegisterPenghuni = async () => {
     setFormError(null);
-    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !alamatAsalPenghuni.trim() || !instansiJurusan.trim() || !namaKosPenghuni.trim() || !nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim() || !sandiPenghuni || !konfirmasiSandiPenghuni) {
-      setFormError('Semua data wajib diisi, termasuk alamat asal, nama kos, kamar, dan lantai.');
+    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !alamatAsalPenghuni.trim() || !instansiJurusan.trim() || !nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim() || !sandiPenghuni || !konfirmasiSandiPenghuni) {
+      setFormError('Semua data wajib diisi, termasuk alamat asal, kamar, dan lantai.');
       return;
     }
     if (!Number.isInteger(Number(nomorKamarPenghuni)) || Number(nomorKamarPenghuni) < 1) {
@@ -126,7 +99,7 @@ export default function RegisterScreen() {
         role: 'penghuni',
         activityStatus: statusAktivitas,
         institution: instansiJurusan,
-        boardingHouseName: namaKosPenghuni,
+        boardingHouseName: namaKosPenghuni.trim() || undefined,
         room: nomorKamarPenghuni,
         floor: lantaiKamarPenghuni,
       });
@@ -134,62 +107,6 @@ export default function RegisterScreen() {
         router.replace('/home');
       } else {
         router.replace({ pathname: '/', params: { role: 'penghuni', registered: '1' } });
-      }
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Pendaftaran gagal. Periksa koneksi dan konfigurasi Supabase.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Submit Handler Pemilik
-  const handleRegisterPemilik = async () => {
-    setFormError(null);
-    if (!namaPemilik.trim() || !waPemilik.trim() || !emailPemilik.trim() || !namaProperti.trim() || !alamatProperti.trim() || !jumlahKamar.trim() || !jumlahLantai.trim() || !sandiPemilik || !konfirmasiSandiPemilik) {
-      setFormError('Lengkapi semua data pemilik dan properti.');
-      return;
-    }
-    const roomCount = Number(jumlahKamar);
-    const floorCount = Number(jumlahLantai);
-    if (!Number.isInteger(roomCount) || roomCount < 1 || roomCount > 1000) {
-      setFormError('Jumlah kamar harus berupa angka antara 1 sampai 1000.');
-      return;
-    }
-    if (!Number.isInteger(floorCount) || floorCount < 1 || floorCount > 100 || floorCount > roomCount) {
-      setFormError('Jumlah lantai harus minimal 1 dan tidak boleh melebihi jumlah kamar.');
-      return;
-    }
-    if (sandiPemilik !== konfirmasiSandiPemilik) {
-      setFormError('Konfirmasi kata sandi tidak cocok.');
-      return;
-    }
-    if (!agreePemilik) {
-      setFormError('Centang persetujuan ketentuan manajemen properti sebelum mendaftar.');
-      return;
-    }
-    if (sandiPemilik.length < 8) {
-      setFormError('Kata sandi minimal 8 karakter.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const result = await registerApi({
-        email: emailPemilik,
-        password: sandiPemilik,
-        phone: waPemilik,
-        name: namaPemilik,
-        role: 'pemilik',
-        boardingHouseName: namaProperti,
-        propertyAddress: alamatProperti,
-        propertyType: tipeKos,
-        roomCount,
-        floorCount,
-      });
-      if (result.hasSession) {
-        router.replace('/owner-home');
-      } else {
-        router.replace({ pathname: '/', params: { role: 'pemilik', registered: '1' } });
       }
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Pendaftaran gagal. Periksa koneksi dan konfigurasi Supabase.');
@@ -219,9 +136,7 @@ export default function RegisterScreen() {
             </TouchableOpacity>
 
             <View style={styles.registerBadgeRow}>
-              <Text style={styles.registerBadgeText}>
-                {role === 'penghuni' ? 'Register Penghuni' : 'Register Pemilik'}
-              </Text>
+              <Text style={styles.registerBadgeText}>Register Penghuni</Text>
               <View style={styles.userAvatarCircle}>
                 <UserPlus size={12} color="#FFFFFF" />
               </View>
@@ -237,75 +152,23 @@ export default function RegisterScreen() {
             />
           </View>
 
-          {/* 3. Judul & Subtitle Sesuai Role */}
-          {role === 'penghuni' ? (
-            <View style={styles.heroCenter}>
-              <View style={styles.stepBadge}>
-                <Briefcase size={12} color="#2563EB" />
-                <Text style={styles.stepBadgeText}>Langkah 1 dari 2 • Data Diri & Unit</Text>
-              </View>
-              <Text style={styles.pageTitle}>Daftar Akun Penghuni</Text>
-              <Text style={styles.pageSubtitle}>
-                Bergabung dengan hunian kos dan nikmati kemudahan bayar sewa, keluhan
-                kamar, serta akses fasilitas digital.
-              </Text>
+          {/* 3. Judul & Subtitle Penghuni */}
+          <View style={styles.heroCenter}>
+            <View style={styles.stepBadge}>
+              <Briefcase size={12} color="#2563EB" />
+              <Text style={styles.stepBadgeText}>Langkah 1 dari 2 • Data Diri & Unit</Text>
             </View>
-          ) : (
-            <View style={styles.heroCenter}>
-              <View style={styles.juraganBadge}>
-                <ShieldCheck size={13} color="#2563EB" />
-                <Text style={styles.juraganBadgeText}>Portal Juragan Kos • Terverifikasi Resmi</Text>
-              </View>
-              <Text style={styles.pageTitle}>Daftarkan Properti Kos Anda</Text>
-              <Text style={styles.pageSubtitle}>
-                Mulai kelola hunian kos secara otomatis, dari tagihan kas hingga
-                Smart Lock IoT yang aman.
-              </Text>
-            </View>
-          )}
-
-          {/* 4. Switcher Tab: Penghuni vs Pemilik Kos (Di Bawah Judul) */}
-          <View style={styles.roleSwitcherContainer}>
-            <TouchableOpacity
-              style={[styles.roleTab, role === 'penghuni' && styles.roleTabActive]}
-              onPress={() => setRole('penghuni')}
-              activeOpacity={0.8}>
-              <User
-                size={16}
-                color={role === 'penghuni' ? '#FFFFFF' : '#475569'}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  role === 'penghuni' && styles.roleTabTextActive,
-                ]}>
-                Daftar Penghuni
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.roleTab, role === 'pemilik' && styles.roleTabActive]}
-              onPress={() => setRole('pemilik')}
-              activeOpacity={0.8}>
-              <Building2
-                size={16}
-                color={role === 'pemilik' ? '#FFFFFF' : '#475569'}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  role === 'pemilik' && styles.roleTabTextActive,
-                ]}>
-                Daftar Pemilik Kos
-              </Text>
-            </TouchableOpacity>
+            <Text style={styles.pageTitle}>Daftar Akun Penghuni</Text>
+            <Text style={styles.pageSubtitle}>
+              Bergabung dengan hunian kos dan nikmati kemudahan bayar sewa, keluhan
+              kamar, serta akses fasilitas digital.
+            </Text>
           </View>
 
           {/* ============================================================== */}
-          {/* 5. FORM REGISTRASI PENGHUNI                                    */}
+          {/* FORM REGISTRASI PENGHUNI                                       */}
           {/* ============================================================== */}
-          {role === 'penghuni' && (
-            <View style={{ gap: 14 }}>
+          <View style={{ gap: 14 }}>
               {/* Card 1: Identitas Diri */}
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
@@ -463,21 +326,21 @@ export default function RegisterScreen() {
                   <Text style={styles.sectionTitle}>Informasi Hunian</Text>
                 </View>
                 <Text style={styles.infoHintText}>
-                  Masukkan nama kos sesuai yang didaftarkan pemilik agar akun Anda terhubung ke data kamar pemilik.
+                  Data hunian Anda akan langsung terhubung ke akun pengelola kos utama.
                 </Text>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Nama Kos Terdaftar <Text style={styles.requiredStar}>*</Text></Text>
+                  <Text style={styles.inputLabel}>Nama Kos <Text style={styles.optionalText}>(Opsional)</Text></Text>
                   <View style={styles.inputWrap}>
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="Masukkan nama kos"
+                      placeholder="Kosongkan untuk otomatis ke kos utama"
                       placeholderTextColor="#94A3B8"
                       value={namaKosPenghuni}
                       onChangeText={setNamaKosPenghuni}
                     />
                   </View>
-                  <Text style={styles.helperText}>Nama kos harus sama dengan nama properti pada akun pemilik.</Text>
+                  <Text style={styles.helperText}>Jika dikosongkan, akun otomatis terhubung ke properti pemilik kos.</Text>
                 </View>
                 <View style={styles.roomInputRow}>
                   <View style={[styles.inputGroup, styles.roomInputField]}>
@@ -603,326 +466,15 @@ export default function RegisterScreen() {
                   {isSubmitting ? 'Mendaftarkan akun...' : 'Daftar ➔'}
                 </Text>
               </TouchableOpacity>
-            </View>
-          )}
+          </View>
 
-          {/* ============================================================== */}
-          {/* 6. FORM REGISTRASI PEMILIK KOS (ADMIN)                         */}
-          {/* ============================================================== */}
-          {role === 'pemilik' && (
-            <View style={{ gap: 14 }}>
-              {/* Card 1: Data Diri Pengelola */}
-              <View style={styles.cardSection}>
-                <View style={styles.sectionHeaderRow}>
-                  <User size={19} color="#2563EB" />
-                  <Text style={styles.sectionTitle}>Data Diri Pengelola</Text>
-                </View>
-
-                {/* Nama Pemilik */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Nama Lengkap Pemilik / Pengelola <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.inputWrap}>
-                    <User size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="Nama lengkap pengelola"
-                      placeholderTextColor="#94A3B8"
-                      value={namaPemilik}
-                      onChangeText={setNamaPemilik}
-                    />
-                  </View>
-                </View>
-
-                {/* WhatsApp Pengelola */}
-                <View style={styles.inputGroup}>
-                  <View style={styles.labelBetweenRow}>
-                    <Text style={styles.inputLabel}>
-                      Nomor WhatsApp Pengelola <Text style={styles.requiredStar}>*</Text>
-                    </Text>
-                    <View style={styles.notifOtomatisPill}>
-                      <Zap size={11} color="#2563EB" fill="#2563EB" />
-                      <Text style={styles.notifOtomatisText}>Notif Tagihan Otomatis</Text>
-                    </View>
-                  </View>
-                  <View style={styles.inputWrap}>
-                    <Smartphone size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="+62 812-XXXX-XXXX"
-                      placeholderTextColor="#94A3B8"
-                      value={waPemilik}
-                      onChangeText={setWaPemilik}
-                      keyboardType="phone-pad"
-                    />
-                  </View>
-                  <Text style={styles.helperText}>
-                    Digunakan untuk kuitansi digital instan dan rekonsiliasi kas masuk.
-                  </Text>
-                </View>
-
-                {/* Email Operasional */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Email Operasional <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.inputWrap}>
-                    <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="email.operasional@kosku.id"
-                      placeholderTextColor="#94A3B8"
-                      value={emailPemilik}
-                      onChangeText={setEmailPemilik}
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* Card 2: Data Unit Properti */}
-              <View style={styles.cardSection}>
-                <View style={styles.sectionHeaderRow}>
-                  <Building2 size={19} color="#2563EB" />
-                  <Text style={styles.sectionTitle}>Data Unit Properti</Text>
-                </View>
-
-                {/* Nama Properti */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Nama Properti Kos <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.inputWrap}>
-                    <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="Nama properti kos"
-                      placeholderTextColor="#94A3B8"
-                      value={namaProperti}
-                      onChangeText={setNamaProperti}
-                    />
-                  </View>
-                </View>
-
-                {/* Tipe Hunian Kos */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Tipe Hunian Kos <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.tipeKosRow}>
-                    {/* Putra */}
-                    <TouchableOpacity
-                      style={[
-                        styles.tipeKosBtn,
-                        tipeKos === 'putra' && styles.tipeKosBtnActive,
-                      ]}
-                      onPress={() => setTipeKos('putra')}
-                      activeOpacity={0.8}>
-                      <User
-                        size={15}
-                        color={tipeKos === 'putra' ? '#FFFFFF' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.tipeKosText,
-                          tipeKos === 'putra' && styles.tipeKosTextActive,
-                        ]}>
-                        Kos Putra
-                      </Text>
-                    </TouchableOpacity>
-
-                    {/* Putri */}
-                    <TouchableOpacity
-                      style={[
-                        styles.tipeKosBtn,
-                        tipeKos === 'putri' && styles.tipeKosBtnActive,
-                      ]}
-                      onPress={() => setTipeKos('putri')}
-                      activeOpacity={0.8}>
-                      <User
-                        size={15}
-                        color={tipeKos === 'putri' ? '#FFFFFF' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.tipeKosText,
-                          tipeKos === 'putri' && styles.tipeKosTextActive,
-                        ]}>
-                        Kos Putri
-                      </Text>
-                    </TouchableOpacity>
-
-                    {/* Campur */}
-                    <TouchableOpacity
-                      style={[
-                        styles.tipeKosBtn,
-                        tipeKos === 'campur' && styles.tipeKosBtnActive,
-                      ]}
-                      onPress={() => setTipeKos('campur')}
-                      activeOpacity={0.8}>
-                      <Users
-                        size={15}
-                        color={tipeKos === 'campur' ? '#FFFFFF' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.tipeKosText,
-                          tipeKos === 'campur' && styles.tipeKosTextActive,
-                        ]}>
-                        Kos Campur
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Jumlah Kamar dan Lantai */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Kapasitas properti kos <Text style={styles.requiredStar}>*</Text></Text>
-                  <Text style={styles.helperText}>Isi total kamar dan jumlah lantai pada properti kos Anda.</Text>
-                  <View style={styles.roomInputRow}>
-                    <View style={styles.roomInputField}>
-                      <Text style={styles.inputLabel}>Jumlah kamar</Text>
-                      <View style={styles.inputWrap}>
-                        <Building2 size={17} color="#94A3B8" style={styles.inputIcon} />
-                        <TextInput style={styles.textInput} placeholder="Contoh: 12" placeholderTextColor="#94A3B8" value={jumlahKamar} onChangeText={setJumlahKamar} keyboardType="number-pad" maxLength={4} accessibilityLabel="Jumlah kamar" />
-                      </View>
-                    </View>
-                    <View style={styles.roomInputField}>
-                      <Text style={styles.inputLabel}>Jumlah lantai</Text>
-                      <View style={styles.inputWrap}>
-                        <MapPin size={17} color="#94A3B8" style={styles.inputIcon} />
-                        <TextInput style={styles.textInput} placeholder="Contoh: 3" placeholderTextColor="#94A3B8" value={jumlahLantai} onChangeText={setJumlahLantai} keyboardType="number-pad" maxLength={3} accessibilityLabel="Jumlah lantai" />
-                      </View>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Alamat Lengkap & Kota */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Alamat Lengkap & Kota <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={[styles.inputWrap, { height: 'auto', paddingVertical: 10 }]}>
-                    <MapPin
-                      size={19}
-                      color="#94A3B8"
-                      style={[styles.inputIcon, { marginTop: 2 }]}
-                    />
-                    <TextInput
-                      style={[styles.textInput, { minHeight: 48, textAlignVertical: 'top' }]}
-                      placeholder="Alamat jalan, kelurahan, kecamatan, kota"
-                      placeholderTextColor="#94A3B8"
-                      value={alamatProperti}
-                      onChangeText={setAlamatProperti}
-                      multiline
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* Card 3: Keamanan Akun */}
-              <View style={styles.cardSection}>
-                <View style={styles.sectionHeaderRow}>
-                  <Lock size={18} color="#2563EB" />
-                  <Text style={styles.sectionTitle}>Keamanan Akun</Text>
-                </View>
-
-                {/* Kata Sandi Pemilik */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>
-                    Kata Sandi Akun <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.inputWrap}>
-                    <Key size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="Masukkan kata sandi baru"
-                      placeholderTextColor="#94A3B8"
-                      value={sandiPemilik}
-                      onChangeText={setSandiPemilik}
-                      secureTextEntry={!showSandiPemilik}
-                    />
-                    <TouchableOpacity
-                      onPress={() => setShowSandiPemilik(!showSandiPemilik)}
-                      style={styles.eyeIconBtn}>
-                      {showSandiPemilik ? (
-                        <Eye size={18} color="#94A3B8" />
-                      ) : (
-                        <EyeOff size={18} color="#94A3B8" />
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Konfirmasi Kata Sandi */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Konfirmasi Kata Sandi <Text style={styles.requiredStar}>*</Text></Text>
-                  <View style={styles.inputWrap}>
-                    <Key size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
-                      style={styles.textInput}
-                      placeholder="Ulangi kata sandi"
-                      placeholderTextColor="#94A3B8"
-                      value={konfirmasiSandiPemilik}
-                      onChangeText={setKonfirmasiSandiPemilik}
-                      secureTextEntry
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* Checkbox Ketentuan Pemilik */}
-              <TouchableOpacity
-                style={styles.termsRow}
-                activeOpacity={0.8}
-                onPress={() => setAgreePemilik(!agreePemilik)}>
-                <View
-                  style={[
-                    styles.checkboxBox,
-                    agreePemilik && styles.checkboxBoxActive,
-                  ]}>
-                  {agreePemilik && (
-                    <Check size={12} color="#FFFFFF" strokeWidth={3} />
-                  )}
-                </View>
-                <Text style={styles.termsText}>
-                  Saya menyetujui{' '}
-                  <Text style={styles.termsLink}>
-                    Ketentuan Layanan Manajemen Properti KosSobat
-                  </Text>{' '}
-                  dan kebijakan privasi data penghuni.
-                </Text>
-              </TouchableOpacity>
-
-              {formError && <Text accessibilityRole="alert" style={styles.formError}>{formError}</Text>}
-              {/* Tombol Aksi Pemilik */}
-              <TouchableOpacity
-                style={[styles.primaryBtn, isSubmitting && { opacity: 0.6 }]}
-                onPress={handleRegisterPemilik}
-                disabled={isSubmitting}
-                activeOpacity={0.85}>
-                <Text style={styles.primaryBtnText}>
-                  {isSubmitting ? 'Mendaftarkan akun...' : 'Lanjutkan & Siapkan Kamar Kos ➔'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* 7. Footer: Kembali ke Login */}
+          {/* Footer: Kembali ke Login */}
           <View style={styles.footerWrap}>
-            <Text style={styles.footerNote}>
-              {role === 'penghuni'
-                ? 'Sudah punya akun KosSobat? '
-                : 'Sudah terdaftar sebagai pengelola? '}
-            </Text>
+            <Text style={styles.footerNote}>Sudah punya akun KosSobat? </Text>
             <TouchableOpacity
               activeOpacity={0.7}
               onPress={() => router.push('/')}>
-              <Text style={styles.footerLink}>
-                {role === 'penghuni' ? 'Masuk di sini' : 'Masuk ke Portal'}
-              </Text>
+              <Text style={styles.footerLink}>Masuk di sini</Text>
             </TouchableOpacity>
           </View>
 

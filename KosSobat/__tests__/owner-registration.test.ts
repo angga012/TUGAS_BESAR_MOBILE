@@ -1,46 +1,46 @@
-import { registerApi } from '../src/services/supabaseAuth';
+import { loginApi, registerApi, verifySingleOwnerSession } from '../src/services/supabaseAuth';
 import { getSupabase } from '../src/services/supabase';
 
 jest.mock('../src/services/supabase', () => ({ getSupabase: jest.fn() }));
 
 const mockGetSupabase = getSupabase as jest.MockedFunction<typeof getSupabase>;
 
-describe('owner registration API', () => {
-  it('sends owner, property, and room details as signup metadata', async () => {
-    const signUp = jest.fn().mockResolvedValue({
-      data: { user: { id: 'owner-1' }, session: null },
-      error: null,
-    });
+describe('single owner auth and resident registration API', () => {
+  const originalOwnerEmail = process.env.EXPO_PUBLIC_OWNER_EMAIL;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.EXPO_PUBLIC_OWNER_EMAIL;
+  });
+
+  afterAll(() => {
+    if (originalOwnerEmail !== undefined) {
+      process.env.EXPO_PUBLIC_OWNER_EMAIL = originalOwnerEmail;
+    } else {
+      delete process.env.EXPO_PUBLIC_OWNER_EMAIL;
+    }
+  });
+
+  it('blocks owner registration because only 1 predetermined owner account is allowed', async () => {
+    const signUp = jest.fn();
     mockGetSupabase.mockReturnValue({ auth: { signUp } } as unknown as ReturnType<typeof getSupabase>);
 
-    const result = await registerApi({
-      email: '  OWNER@EXAMPLE.COM ',
-      password: 'secure-password',
-      phone: '+62 812-3456-7890',
-      name: '  Pemilik Kos ',
-      role: 'pemilik',
-      boardingHouseName: 'Kos Melati',
-      propertyAddress: 'Jl. Melati 1',
-      propertyType: 'putri',
-      roomCount: 12,
-      floorCount: 3,
-      rooms: [{ number: 'A1', floor: '1' }, { number: 'A2', floor: '2' }],
-    });
-
-    expect(result.hasSession).toBe(false);
-    expect(signUp).toHaveBeenCalledWith(expect.objectContaining({
-      email: 'owner@example.com',
-      options: { data: expect.objectContaining({
-        role: 'pemilik',
+    await expect(
+      registerApi({
+        email: 'owner@example.com',
+        password: 'secure-password',
+        phone: '+62 812-3456-7890',
         name: 'Pemilik Kos',
-        boarding_house_name: 'Kos Melati',
-        property_address: 'Jl. Melati 1',
-        property_type: 'putri',
-        room_count: 12,
-        floor_count: 3,
-        rooms: [{ number: 'A1', floor: '1' }, { number: 'A2', floor: '2' }],
-      }) },
-    }));
+        role: 'pemilik',
+        boardingHouseName: 'Kos Melati',
+        propertyAddress: 'Jl. Melati 1',
+        propertyType: 'putri',
+        roomCount: 12,
+        floorCount: 3,
+      }),
+    ).rejects.toThrow('Pendaftaran pemilik dinonaktifkan');
+
+    expect(signUp).not.toHaveBeenCalled();
   });
 
   it('includes required resident address and room assignment in signup metadata', async () => {
@@ -73,5 +73,55 @@ describe('owner registration API', () => {
         floor: '2',
       }) },
     }));
+  });
+
+  it('restricts owner login to the configured single owner email when set', async () => {
+    process.env.EXPO_PUBLIC_OWNER_EMAIL = 'pemilik.utama@kossobat.id';
+    const signOut = jest.fn().mockResolvedValue({ error: null });
+    const signInWithPassword = jest.fn().mockResolvedValue({
+      data: { user: { id: 'owner-2', email: 'pemilik.lain@kossobat.id' }, session: { access_token: 'tok' } },
+      error: null,
+    });
+    const single = jest.fn().mockResolvedValue({ data: { role: 'pemilik' }, error: null });
+    const eq = jest.fn(() => ({ single }));
+    const select = jest.fn(() => ({ eq }));
+    mockGetSupabase.mockReturnValue({
+      auth: { signInWithPassword, signOut },
+      from: jest.fn(() => ({ select })),
+    } as unknown as ReturnType<typeof getSupabase>);
+
+    await expect(
+      loginApi({ identifier: 'pemilik.lain@kossobat.id', password: 'secret', role: 'pemilik' }),
+    ).rejects.toThrow('Hanya 1 akun pemilik yang telah ditentukan');
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the single owner profile from verified session', async () => {
+    process.env.EXPO_PUBLIC_OWNER_EMAIL = 'pemilik.utama@kossobat.id';
+    const getUser = jest.fn().mockResolvedValue({
+      data: { user: { id: 'owner-1', email: 'pemilik.utama@kossobat.id', user_metadata: {} } },
+      error: null,
+    });
+    const usersMaybeSingle = jest.fn().mockResolvedValue({
+      data: { id: 'owner-1', full_name: 'Budi Pemilik', role: 'pemilik', property_id: 'prop-1' },
+      error: null,
+    });
+    const profilesMaybeSingle = jest.fn().mockResolvedValue({
+      data: { name: 'Budi Pemilik', phone: '08123456789', role: 'pemilik' },
+      error: null,
+    });
+    const from = jest.fn((table: string) => ({
+      select: jest.fn(() => ({
+        eq: jest.fn(() => ({
+          maybeSingle: table === 'users' ? usersMaybeSingle : profilesMaybeSingle,
+        })),
+      })),
+    }));
+    mockGetSupabase.mockReturnValue({ auth: { getUser }, from } as unknown as ReturnType<typeof getSupabase>);
+
+    const session = await verifySingleOwnerSession();
+    expect(session.ownerName).toBe('Budi Pemilik');
+    expect(session.ownerPhone).toBe('08123456789');
+    expect(session.propertyId).toBe('prop-1');
   });
 });

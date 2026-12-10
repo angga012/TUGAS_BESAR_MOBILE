@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import { notifyAppEvent } from '../services/notification';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
@@ -30,11 +31,14 @@ export default function OwnerPaymentsScreen() {
     setLoading(true);
     setError(null);
     try {
-      const supabase = getSupabase();
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
-      const { data: property, error: propertyError } = await supabase.from('properties').select('id').eq('owner_id', auth.user.id).maybeSingle();
+      const { supabase, user } = await verifySingleOwnerSession();
+      const { data: property, error: propertyError } = await supabase
+        .from('properties')
+        .select('id')
+        .eq('owner_id', user.id)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
       if (propertyError) throw propertyError;
       if (!property) throw new Error('Properti kos belum terhubung dengan akun pemilik.');
 

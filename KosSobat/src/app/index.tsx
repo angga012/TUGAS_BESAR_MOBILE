@@ -13,7 +13,12 @@ import {
 } from "lucide-react-native";
 import React, { useState, useEffect } from "react";
 import { getSupabase } from "../services/supabase";
-import { loginApi, resendSignupConfirmation } from "../services/supabaseAuth";
+import {
+  getConfiguredOwnerEmail,
+  isAllowedOwnerEmail,
+  loginApi,
+  resendSignupConfirmation,
+} from "../services/supabaseAuth";
 import {
   ActivityIndicator,
   Image,
@@ -43,7 +48,8 @@ export default function LoginScreen() {
   const [showPenghuniPassword, setShowPenghuniPassword] = useState(false);
 
   // Form Pemilik
-  const [pemilikIdentifier, setPemilikIdentifier] = useState("");
+  const configuredOwnerEmail = getConfiguredOwnerEmail();
+  const [pemilikIdentifier, setPemilikIdentifier] = useState(configuredOwnerEmail ?? "");
   const [pemilikPassword, setPemilikPassword] = useState("");
   const [showPemilikPassword, setShowPemilikPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -70,7 +76,7 @@ export default function LoginScreen() {
         if (!active) return;
 
         if (profile.role === "penghuni") router.replace("/home");
-        else if (profile.role === "pemilik") router.replace("/owner-home");
+        else if (profile.role === "pemilik" && isAllowedOwnerEmail(session.user.email)) router.replace("/owner-home");
         else await supabase.auth.signOut();
       } catch (error) {
         console.error("Gagal memulihkan sesi login:", error);
@@ -434,26 +440,83 @@ export default function LoginScreen() {
                 </View>
               </View>
 
-              {/* Footer Daftarkan Properti */}
+              {/* Kluster Terkoneksi */}
+              <View style={styles.clusterSection}>
+                <View style={styles.clusterHeader}>
+                  <Text style={styles.clusterTitle}>KLUSTER TERKONEKSI</Text>
+                  <View style={styles.clusterRealtimeRow}>
+                    <RefreshCw size={12} color="#2563EB" />
+                    <Text style={styles.clusterRealtimeText}>
+                      Sinkronisasi Realtime
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.clusterCardsRow}>
+                  <View style={styles.clusterCard}>
+                    <View style={styles.clusterThumbPlaceholder}>
+                      <Home size={32} color="#60A5FA" />
+                      <View style={styles.unitBadge}>
+                        <Text style={styles.unitBadgeText}>12 Unit</Text>
+                      </View>
+                    </View>
+                    <View style={styles.clusterCardBody}>
+                      <Text style={styles.clusterPropName}>Harmoni Living</Text>
+                      <View style={styles.clusterStatusRow}>
+                        <View
+                          style={[
+                            styles.statusDot,
+                            { backgroundColor: "#16A34A" },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.clusterStatusText,
+                            { color: "#16A34A" },
+                          ]}
+                        >
+                          100% Terisi
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.clusterCard}>
+                    <View style={styles.clusterThumbPlaceholder}>
+                      <Building2 size={32} color="#93C5FD" />
+                      <View style={styles.unitBadge}>
+                        <Text style={styles.unitBadgeText}>8 Unit</Text>
+                      </View>
+                    </View>
+                    <View style={styles.clusterCardBody}>
+                      <Text style={styles.clusterPropName}>
+                        Harmoni Suite II
+                      </Text>
+                      <View style={styles.clusterStatusRow}>
+                        <View
+                          style={[
+                            styles.statusDot,
+                            { backgroundColor: "#2563EB" },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.clusterStatusText,
+                            { color: "#2563EB" },
+                          ]}
+                        >
+                          1 Kamar Kosong
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {/* Footer Akun Tunggal Pemilik */}
               <View style={styles.footerClusterSection}>
                 <Text style={styles.footerNote}>
-                  Ingin mengelola kos dengan KosSobat?
+                  Akses khusus 1 akun pemilik kos yang sudah ditentukan.
                 </Text>
-                <TouchableOpacity
-                  style={styles.registerPropBtn}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/register",
-                      params: { role: "pemilik" },
-                    })
-                  }
-                >
-                  <Building2 size={18} color="#2563EB" />
-                  <Text style={styles.registerPropText}>
-                    Daftarkan Properti Kos Baru
-                  </Text>
-                </TouchableOpacity>
                 <Text style={styles.enterpriseProtectionText}>
                   KosSobat Enterprise Protection • SLA 99.9% Uptime
                 </Text>

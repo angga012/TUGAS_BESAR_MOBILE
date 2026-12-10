@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import { unregisterPushNotificationsAsync } from '../services/notification';
 
 export default function OwnerProfileScreen() {
@@ -18,18 +19,19 @@ export default function OwnerProfileScreen() {
     let active = true;
     const load = async () => {
       try {
-        const supabase = getSupabase();
-        const { data: auth, error: authError } = await supabase.auth.getUser();
-        if (authError) throw authError;
-        if (!auth.user) throw new Error('Sesi akun tidak ditemukan. Silakan masuk kembali.');
-        const { data: profile, error: profileError } = await supabase.from('profiles').select('name, phone').eq('id', auth.user.id).maybeSingle();
-        if (profileError) throw profileError;
-        const { data: propertyData, error: propertyError } = await supabase.from('properties').select('name, address, type, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
+        const { supabase, user, ownerName: verifiedName, ownerPhone: verifiedPhone } = await verifySingleOwnerSession();
+        const { data: propertyData, error: propertyError } = await supabase
+          .from('properties')
+          .select('name, address, type, room_count, floor_count')
+          .eq('owner_id', user.id)
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
         if (propertyError) throw propertyError;
         if (!active) return;
-        setName(profile?.name ?? auth.user.user_metadata?.name ?? auth.user.email ?? 'Pemilik');
-        setPhone(profile?.phone ?? auth.user.user_metadata?.phone ?? '');
-        setEmail(auth.user.email ?? '');
+        setName(verifiedName);
+        setPhone(verifiedPhone);
+        setEmail(user.email ?? '');
         setProperty(propertyData);
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Profil gagal dimuat.');

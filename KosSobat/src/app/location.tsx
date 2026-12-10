@@ -1,45 +1,86 @@
 import { router } from 'expo-router';
 import { Accelerometer } from 'expo-sensors';
-import { ArrowLeft, LocateFixed, MapPin, MapPinned, RefreshCw, Smartphone } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ArrowLeft, LocateFixed, MapPin, MapPinned, Smartphone } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Linking, Platform, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getCurrentLocation, type CurrentLocation } from '../services/location';
+
+type AccelerometerVector = { x: number; y: number; z: number };
+
+const SHAKE_UPDATE_INTERVAL_MS = 100;
+const SHAKE_DELTA_THRESHOLD = 0.85;
+const SHAKE_GFORCE_DEVIATION_THRESHOLD = 0.55;
+const SHAKE_COOLDOWN_MS = 1800;
+
+export function isShakeDetected(
+  current: AccelerometerVector,
+  previous: AccelerometerVector | null,
+  isWeb: boolean,
+): boolean {
+  const delta = previous
+    ? Math.sqrt((current.x - previous.x) ** 2 + (current.y - previous.y) ** 2 + (current.z - previous.z) ** 2)
+    : 0;
+  if (delta > SHAKE_DELTA_THRESHOLD) return true;
+  if (isWeb) return false;
+
+  const gForce = Math.sqrt(current.x ** 2 + current.y ** 2 + current.z ** 2);
+  return Math.abs(gForce - 1) > SHAKE_GFORCE_DEVIATION_THRESHOLD;
+}
 
 export default function LocationScreen() {
   const [location, setLocation] = useState<CurrentLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [shakeEnabled, setShakeEnabled] = useState(false);
+  const [togglingSensor, setTogglingSensor] = useState(false);
   const [sensorError, setSensorError] = useState<string | null>(null);
   const [lastShake, setLastShake] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const isRefreshingRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const refreshLocation = useCallback(async () => {
+    if (isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
     setLoadingLocation(true);
     setLocationError(null);
     try {
       const current = await getCurrentLocation();
-      setLocation(current);
+      if (isMountedRef.current) setLocation(current);
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : 'Lokasi tidak dapat diambil. Periksa izin dan GPS perangkat.');
+      if (isMountedRef.current) {
+        setLocationError(error instanceof Error ? error.message : 'Lokasi tidak dapat diambil. Periksa izin dan GPS perangkat.');
+      }
     } finally {
-      setLoadingLocation(false);
+      isRefreshingRef.current = false;
+      if (isMountedRef.current) setLoadingLocation(false);
     }
   }, []);
 
   const toggleShakeSensor = async () => {
+    if (togglingSensor) return;
     if (shakeEnabled) {
       setShakeEnabled(false);
       setSensorError(null);
       return;
     }
+    setTogglingSensor(true);
     try {
       const permission = await Accelerometer.requestPermissionsAsync();
+      if (!isMountedRef.current) return;
       if (!permission.granted) {
         setSensorError('Izin sensor gerak tidak diberikan.');
         return;
       }
       const available = await Accelerometer.isAvailableAsync();
+      if (!isMountedRef.current) return;
       if (!available) {
         setSensorError('Akselerometer tidak tersedia pada perangkat ini.');
         return;
@@ -47,28 +88,37 @@ export default function LocationScreen() {
       setSensorError(null);
       setShakeEnabled(true);
     } catch (error) {
-      setSensorError(error instanceof Error ? error.message : 'Sensor gerak tidak dapat diaktifkan.');
+      if (isMountedRef.current) {
+        setSensorError(error instanceof Error ? error.message : 'Sensor gerak tidak dapat diaktifkan.');
+      }
+    } finally {
+      if (isMountedRef.current) setTogglingSensor(false);
     }
   };
 
   useEffect(() => {
     if (!shakeEnabled) return;
     let subscription: ReturnType<typeof Accelerometer.addListener> | null = null;
-    let previous: { x: number; y: number; z: number } | null = null;
+    let previous: AccelerometerVector | null = null;
     let lastDetectedAt = 0;
 
-    Accelerometer.setUpdateInterval(200);
+    if (Platform.OS !== 'web') {
+      // Android SENSOR_DELAY_NORMAL emits ~200ms; 100ms prevents SensorSubscription from dropping every other sample.
+      Accelerometer.setUpdateInterval(SHAKE_UPDATE_INTERVAL_MS);
+    }
     subscription = Accelerometer.addListener(({ x, y, z }) => {
-      if (previous) {
-        const movement = Math.sqrt((x - previous.x) ** 2 + (y - previous.y) ** 2 + (z - previous.z) ** 2);
-        const now = Date.now();
-        if (movement > 1.15 && now - lastDetectedAt > 1800) {
-          lastDetectedAt = now;
-          setLastShake(new Date(now).toLocaleTimeString('id-ID'));
-          void refreshLocation();
-        }
+      const current = { x, y, z };
+      const now = Date.now();
+      if (
+        !isRefreshingRef.current &&
+        now - lastDetectedAt > SHAKE_COOLDOWN_MS &&
+        isShakeDetected(current, previous, Platform.OS === 'web')
+      ) {
+        lastDetectedAt = now;
+        setLastShake(new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        void refreshLocation();
       }
-      previous = { x, y, z };
+      previous = current;
     });
 
     return () => {
@@ -111,12 +161,28 @@ export default function LocationScreen() {
 
       <View style={styles.sensorCard}>
         <View style={styles.row}><Smartphone size={18} color="#7C3AED" /><Text style={styles.cardTitle}>Sensor akselerometer</Text></View>
-        <Text style={styles.body}>Aktifkan deteksi gerakan. Setelah lokasi berhasil diambil, goyangkan ponsel untuk memperbarui posisi GPS.</Text>
-        <TouchableOpacity style={[styles.sensorButton, shakeEnabled && styles.sensorButtonActive, !location && styles.buttonDisabled]} onPress={() => void toggleShakeSensor()} disabled={!location} accessibilityRole="switch" accessibilityState={{ checked: shakeEnabled, disabled: !location }}>
-          <Text style={[styles.sensorButtonText, shakeEnabled && styles.sensorButtonTextActive]}>{shakeEnabled ? 'Matikan deteksi goyangan' : 'Aktifkan deteksi goyangan'}</Text>
+        <Text style={styles.body}>Aktifkan deteksi gerakan, lalu goyangkan ponsel untuk mengambil atau memperbarui posisi GPS.</Text>
+        <TouchableOpacity
+          style={[styles.sensorButton, shakeEnabled && styles.sensorButtonActive, togglingSensor && styles.buttonDisabled]}
+          onPress={() => void toggleShakeSensor()}
+          disabled={togglingSensor}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: shakeEnabled, disabled: togglingSensor }}>
+          {togglingSensor ? (
+            <ActivityIndicator color={shakeEnabled ? '#FFFFFF' : '#6D28D9'} />
+          ) : (
+            <Text style={[styles.sensorButtonText, shakeEnabled && styles.sensorButtonTextActive]}>
+              {shakeEnabled ? 'Matikan deteksi goyangan' : 'Aktifkan deteksi goyangan'}
+            </Text>
+          )}
         </TouchableOpacity>
-        {!location ? <Text style={styles.muted}>Ambil lokasi terlebih dahulu untuk mengaktifkan sensor.</Text> : null}
-        {shakeEnabled ? <Text style={styles.sensorActive}>Sensor aktif. Goyangkan ponsel untuk memperbarui lokasi.</Text> : null}
+        {shakeEnabled ? (
+          <Text style={styles.sensorActive}>
+            {loadingLocation
+              ? 'Gerakan terdeteksi, sedang memperbarui posisi GPS...'
+              : 'Sensor aktif. Goyangkan ponsel untuk mengambil atau memperbarui lokasi.'}
+          </Text>
+        ) : null}
         {lastShake ? <Text style={styles.muted}>Gerakan terakhir terdeteksi pukul {lastShake}.</Text> : null}
         {sensorError ? <Text style={styles.errorText}>{sensorError}</Text> : null}
       </View>

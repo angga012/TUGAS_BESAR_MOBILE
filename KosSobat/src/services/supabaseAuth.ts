@@ -1,5 +1,16 @@
 import { getSupabase } from './supabase';
 
+export function getConfiguredOwnerEmail(): string | null {
+  const configured = process.env.EXPO_PUBLIC_OWNER_EMAIL?.trim().toLowerCase();
+  return configured || null;
+}
+
+export function isAllowedOwnerEmail(email?: string | null): boolean {
+  const configured = getConfiguredOwnerEmail();
+  if (!configured) return true;
+  return email?.trim().toLowerCase() === configured;
+}
+
 export async function registerApi(payload: {
   email: string;
   password: string;
@@ -18,6 +29,10 @@ export async function registerApi(payload: {
   floorCount?: number;
   rooms?: { number: string; floor: string }[];
 }) {
+  if (payload.role === 'pemilik') {
+    throw new Error('Pendaftaran pemilik dinonaktifkan. Aplikasi hanya menggunakan 1 akun pemilik yang sudah ditentukan.');
+  }
+
   const { data, error } = await getSupabase().auth.signUp({
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
@@ -25,7 +40,7 @@ export async function registerApi(payload: {
       data: {
         name: payload.name.trim(),
         phone: payload.phone.trim(),
-        role: payload.role,
+        role: 'penghuni',
         origin_address: payload.originAddress?.trim() || null,
         activity_status: payload.activityStatus || null,
         institution: payload.institution?.trim() || null,
@@ -81,5 +96,48 @@ export async function loginApi(payload: {
     throw new Error('Akun ini tidak memiliki akses untuk peran yang dipilih.');
   }
 
+  if (payload.role === 'pemilik' && !isAllowedOwnerEmail(data.user.email)) {
+    await supabase.auth.signOut();
+    throw new Error('Hanya 1 akun pemilik yang telah ditentukan yang diizinkan masuk.');
+  }
+
   return data.session;
+}
+
+export async function verifySingleOwnerSession() {
+  const supabase = getSupabase();
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError) throw authError;
+  if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
+
+  if (!isAllowedOwnerEmail(auth.user.email)) {
+    await supabase.auth.signOut();
+    throw new Error('Akses ditolak. Hanya 1 akun pemilik yang diizinkan.');
+  }
+
+  const [{ data: userRow, error: userError }, { data: profileRow, error: profileError }] = await Promise.all([
+    supabase.from('users').select('id, full_name, role, property_id').eq('id', auth.user.id).maybeSingle(),
+    supabase.from('profiles').select('name, phone, role').eq('id', auth.user.id).maybeSingle(),
+  ]);
+  if (userError) throw userError;
+  if (profileError) throw profileError;
+
+  const accountRole = userRow?.role ?? profileRow?.role ?? auth.user.user_metadata?.role;
+  if (accountRole !== 'pemilik') {
+    await supabase.auth.signOut();
+    throw new Error('Akun ini tidak memiliki akses sebagai pemilik kos.');
+  }
+
+  return {
+    supabase,
+    user: auth.user,
+    ownerName:
+      profileRow?.name
+      ?? userRow?.full_name
+      ?? auth.user.user_metadata?.name
+      ?? auth.user.email?.split('@')[0]
+      ?? 'Pemilik',
+    ownerPhone: profileRow?.phone ?? auth.user.user_metadata?.phone ?? '',
+    propertyId: userRow?.property_id ?? null,
+  };
 }

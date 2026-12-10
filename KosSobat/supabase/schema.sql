@@ -238,6 +238,51 @@ begin
 end;
 $$;
 
+create or replace function public.enforce_single_owner_account()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_table_name = 'properties' then
+    if exists (select 1 from public.properties where id <> new.id) then
+      raise exception 'Aplikasi hanya mengizinkan 1 properti kos untuk 1 akun pemilik.';
+    end if;
+    return new;
+  end if;
+
+  if new.role = 'pemilik' then
+    if tg_table_name = 'users' and exists (
+      select 1 from public.users where role = 'pemilik' and id <> new.id
+    ) then
+      raise exception 'Aplikasi hanya mengizinkan 1 akun pemilik.';
+    end if;
+    if tg_table_name = 'profiles' and exists (
+      select 1 from public.profiles where role = 'pemilik' and id <> new.id
+    ) then
+      raise exception 'Aplikasi hanya mengizinkan 1 akun pemilik.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists enforce_single_owner_users on public.users;
+create trigger enforce_single_owner_users
+  before insert or update on public.users
+  for each row execute function public.enforce_single_owner_account();
+
+drop trigger if exists enforce_single_owner_profiles on public.profiles;
+create trigger enforce_single_owner_profiles
+  before insert or update on public.profiles
+  for each row execute function public.enforce_single_owner_account();
+
+drop trigger if exists enforce_single_owner_properties on public.properties;
+create trigger enforce_single_owner_properties
+  before insert or update on public.properties
+  for each row execute function public.enforce_single_owner_account();
+
 -- Buat profil saat akun Auth baru dibuat, termasuk saat verifikasi email aktif.
 create or replace function public.handle_new_user()
 returns trigger
@@ -247,30 +292,84 @@ set search_path = ''
 as $$
 declare
   new_property_id uuid;
+  matched_property_name text;
+  requested_boarding_house text;
   room_data jsonb;
   property_match_count integer;
   property_room_count integer;
   property_floor_count integer;
 begin
-  if new.raw_user_meta_data ->> 'role' = 'pemilik' then
-    insert into public.properties (owner_id, name, address, type, room_count, floor_count)
-    values (
-      new.id,
-      coalesce(new.raw_user_meta_data ->> 'boarding_house_name', 'Properti Baru'),
-      coalesce(new.raw_user_meta_data ->> 'property_address', ''),
-      coalesce(new.raw_user_meta_data ->> 'property_type', 'campur'),
-      coalesce(nullif(new.raw_user_meta_data ->> 'room_count', '')::integer, jsonb_array_length(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb))),
-      coalesce(nullif(new.raw_user_meta_data ->> 'floor_count', '')::integer, (select count(distinct room.value ->> 'floor') from jsonb_array_elements(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb)) as room(value)))
-    )
-    returning id into new_property_id;
+  if new.raw_user_meta_data ->> 'role' = 'pemilik'
+    or (
+      lower(new.email) = 'pemilik@kossobat.com'
+      and not exists (select 1 from public.users where role = 'pemilik')
+    ) then
+    if exists (select 1 from public.users where role = 'pemilik') then
+      raise exception 'Pendaftaran pemilik dinonaktifkan. Aplikasi hanya menggunakan 1 akun pemilik yang sudah ditentukan.';
+    end if;
 
-    for room_data in
-      select value from jsonb_array_elements(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb))
-    loop
-      insert into public.property_rooms (property_id, number, floor)
-      values (new_property_id, room_data ->> 'number', room_data ->> 'floor');
-    end loop;
-  elsif new.raw_user_meta_data ->> 'role' = 'penghuni' then
+    select id, name
+    into new_property_id, matched_property_name
+    from public.properties
+    order by created_at asc
+    limit 1;
+
+    if new_property_id is not null then
+      update public.properties
+      set owner_id = new.id
+      where id = new_property_id;
+    else
+      insert into public.properties (owner_id, name, address, type, room_count, floor_count)
+      values (
+        new.id,
+        coalesce(new.raw_user_meta_data ->> 'boarding_house_name', 'KosSobat'),
+        coalesce(new.raw_user_meta_data ->> 'property_address', ''),
+        coalesce(new.raw_user_meta_data ->> 'property_type', 'campur'),
+        coalesce(nullif(new.raw_user_meta_data ->> 'room_count', '')::integer, nullif(jsonb_array_length(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb)), 0), 20),
+        coalesce(nullif(new.raw_user_meta_data ->> 'floor_count', '')::integer, nullif((select count(distinct room.value ->> 'floor') from jsonb_array_elements(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb)) as room(value)), 0), 2)
+      )
+      returning id, name into new_property_id, matched_property_name;
+
+      for room_data in
+        select value from jsonb_array_elements(coalesce(new.raw_user_meta_data -> 'rooms', '[]'::jsonb))
+      loop
+        insert into public.property_rooms (property_id, number, floor)
+        values (new_property_id, room_data ->> 'number', room_data ->> 'floor');
+      end loop;
+    end if;
+
+    update public.users
+    set property_id = new_property_id,
+        boarding_house_name = matched_property_name
+    where role = 'penghuni' and property_id is null;
+
+    update public.profiles
+    set property_id = new_property_id,
+        boarding_house_name = matched_property_name
+    where role = 'penghuni' and property_id is null;
+
+    insert into public.resident_details (
+      id, property_id, full_name, email, phone, origin_address, room, floor,
+      activity_status, institution, created_at
+    )
+    select
+      u.id,
+      new_property_id,
+      u.full_name,
+      a.email,
+      u.phone,
+      coalesce(u.origin_address, a.raw_user_meta_data ->> 'origin_address'),
+      u.room,
+      u.floor,
+      u.activity_status,
+      coalesce(u.institution, a.raw_user_meta_data ->> 'institution'),
+      u.created_at
+    from public.users u
+    join auth.users a on a.id = u.id
+    where u.role = 'penghuni'
+    on conflict (id) do update set
+      property_id = excluded.property_id;
+  elsif coalesce(new.raw_user_meta_data ->> 'role', 'penghuni') = 'penghuni' then
     if trim(coalesce(new.raw_user_meta_data ->> 'origin_address', '')) = '' then
       raise exception 'Alamat asal wajib diisi.';
     end if;
@@ -279,15 +378,26 @@ begin
       raise exception 'Status dan kampus atau tempat kerja wajib diisi.';
     end if;
 
-    select count(*), (array_agg(id))[1]
-    into property_match_count, new_property_id
-    from public.properties
-    where lower(trim(name)) = lower(trim(coalesce(new.raw_user_meta_data ->> 'boarding_house_name', '')));
+    requested_boarding_house := nullif(trim(coalesce(new.raw_user_meta_data ->> 'boarding_house_name', '')), '');
+    if requested_boarding_house is not null then
+      select count(*), (array_agg(id))[1], (array_agg(name))[1]
+      into property_match_count, new_property_id, matched_property_name
+      from public.properties
+      where lower(trim(name)) = lower(requested_boarding_house);
+    else
+      property_match_count := 0;
+    end if;
 
-    if property_match_count = 0 then
-      raise exception 'Nama kos tidak ditemukan. Gunakan nama kos yang sudah didaftarkan pemilik.';
-    elsif property_match_count > 1 then
-      raise exception 'Nama kos digunakan lebih dari satu properti. Hubungi pemilik untuk memastikan nama kos.';
+    if new_property_id is null then
+      select id, name
+      into new_property_id, matched_property_name
+      from public.properties
+      order by created_at asc
+      limit 1;
+    end if;
+
+    if new_property_id is null then
+      raise exception 'Properti kos belum tersedia pada akun pemilik.';
     end if;
 
     if coalesce(new.raw_user_meta_data ->> 'room', '') !~ '^[0-9]+$'
@@ -312,12 +422,18 @@ begin
   insert into public.profiles (id, role, name, phone, room, floor, boarding_house_name)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data ->> 'role', 'penghuni'),
-    coalesce(new.raw_user_meta_data ->> 'name', split_part(new.email, '@', 1)),
+    case
+      when new.raw_user_meta_data ->> 'role' = 'pemilik' or lower(new.email) = 'pemilik@kossobat.com' then 'pemilik'
+      else coalesce(new.raw_user_meta_data ->> 'role', 'penghuni')
+    end,
+    coalesce(
+      new.raw_user_meta_data ->> 'name',
+      case when lower(new.email) = 'pemilik@kossobat.com' then 'Pemilik Kos' else split_part(new.email, '@', 1) end
+    ),
     new.raw_user_meta_data ->> 'phone',
     new.raw_user_meta_data ->> 'room',
     new.raw_user_meta_data ->> 'floor',
-    new.raw_user_meta_data ->> 'boarding_house_name'
+    coalesce(matched_property_name, new.raw_user_meta_data ->> 'boarding_house_name')
   )
   on conflict (id) do nothing;
   if new_property_id is not null then
@@ -330,20 +446,27 @@ begin
   ) values (
     new.id,
     new.email,
-    coalesce(new.raw_user_meta_data ->> 'name', split_part(new.email, '@', 1)),
+    coalesce(
+      new.raw_user_meta_data ->> 'name',
+      case when lower(new.email) = 'pemilik@kossobat.com' then 'Pemilik Kos' else split_part(new.email, '@', 1) end
+    ),
     new.raw_user_meta_data ->> 'origin_address',
     new.raw_user_meta_data ->> 'phone',
-    coalesce(new.raw_user_meta_data ->> 'role', 'penghuni'),
+    case
+      when new.raw_user_meta_data ->> 'role' = 'pemilik' or lower(new.email) = 'pemilik@kossobat.com' then 'pemilik'
+      else coalesce(new.raw_user_meta_data ->> 'role', 'penghuni')
+    end,
     new.raw_user_meta_data ->> 'activity_status',
     new.raw_user_meta_data ->> 'institution',
     new.raw_user_meta_data ->> 'room',
     new.raw_user_meta_data ->> 'floor',
-    new.raw_user_meta_data ->> 'boarding_house_name',
+    coalesce(matched_property_name, new.raw_user_meta_data ->> 'boarding_house_name'),
     new_property_id
   )
   on conflict (id) do nothing;
 
-  if new.raw_user_meta_data ->> 'role' = 'penghuni' then
+  if coalesce(new.raw_user_meta_data ->> 'role', 'penghuni') = 'penghuni'
+    and lower(new.email) <> 'pemilik@kossobat.com' then
     insert into public.resident_details (
       id, property_id, full_name, email, phone, origin_address, room, floor,
       activity_status, institution

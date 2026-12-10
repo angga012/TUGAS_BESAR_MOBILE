@@ -3,7 +3,7 @@ import { ArrowLeft, Building2, Home, Mail, MapPin, MessageSquare, Phone, Refresh
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getSupabase } from '../services/supabase';
+import { verifySingleOwnerSession } from '../services/supabaseAuth';
 
 type Resident = {
   id: string;
@@ -29,11 +29,14 @@ export default function OwnerRoomsScreen() {
     setLoading(true);
     setError(null);
     try {
-      const supabase = getSupabase();
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!auth.user) throw new Error('Sesi pemilik tidak ditemukan. Silakan masuk kembali.');
-      const { data: property, error: propertyError } = await supabase.from('properties').select('id, name, room_count, floor_count').eq('owner_id', auth.user.id).maybeSingle();
+      const { supabase, user } = await verifySingleOwnerSession();
+      const { data: property, error: propertyError } = await supabase
+        .from('properties')
+        .select('id, name, room_count, floor_count')
+        .eq('owner_id', user.id)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
       if (propertyError) throw propertyError;
       if (!property) { setPropertyName(''); setRegisteredRoomCount(0); setFloorCount(0); setResidents([]); return; }
       setPropertyName(property.name);

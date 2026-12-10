@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { isAllowedOwnerEmail } from '../services/supabaseAuth';
 
 type Announcement = {
   id: string;
@@ -44,11 +45,19 @@ export default function AnnouncementsScreen() {
       if (profileError) throw profileError;
 
       if (profile?.role === 'pemilik') {
+        if (!isAllowedOwnerEmail(authData.user.email)) {
+          await supabase.auth.signOut();
+          throw new Error('Akses ditolak. Hanya 1 akun pemilik utama yang diizinkan.');
+        }
         setCanPublish(true);
         let propertyId = profile.property_id;
         if (!propertyId) {
           const { data: property, error: propertyError } = await supabase.from('properties')
-            .select('id').eq('owner_id', authData.user.id).maybeSingle();
+            .select('id')
+            .eq('owner_id', authData.user.id)
+            .order('created_at', { ascending: true })
+            .limit(1)
+            .maybeSingle();
           if (propertyError) throw propertyError;
           propertyId = property?.id ?? null;
         }

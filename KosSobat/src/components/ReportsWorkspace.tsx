@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Image, Modal, ScrollView, StatusBar, StyleShe
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { notifyAppEvent } from '../services/notification';
+import { isAllowedOwnerEmail } from '../services/supabaseAuth';
 
 type Role = 'penghuni' | 'pemilik';
 type ReportStatus = 'baru' | 'diproses' | 'selesai';
@@ -68,10 +69,16 @@ export function ReportsWorkspace({ role }: { role: Role }) {
       if (!auth.user) throw new Error('Silakan masuk kembali untuk melihat laporan.');
       let propertyId: string | null = null;
       if (role === 'pemilik') {
+        if (!isAllowedOwnerEmail(auth.user.email)) {
+          await supabase.auth.signOut();
+          throw new Error('Akses ditolak. Hanya 1 akun pemilik utama yang diizinkan.');
+        }
         const { data: property, error: propertyError } = await supabase
           .from('properties')
           .select('id')
           .eq('owner_id', auth.user.id)
+          .order('created_at', { ascending: true })
+          .limit(1)
           .maybeSingle();
         if (propertyError) throw propertyError;
         if (!property) throw new Error('Akun pemilik belum terhubung dengan data properti kos.');

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
+import { getConfiguredOwnerEmail, isAllowedOwnerEmail } from '../services/supabaseAuth';
 
 type Role = 'penghuni' | 'pemilik';
 type ChatMode = 'grup' | 'personal';
@@ -78,6 +79,10 @@ export function ChatWorkspace({ role }: { role: Role }) {
         if (!myProfileResult.data || myProfileResult.data.role !== role) {
           throw new Error('Data profil atau peran akun tidak cocok. Keluar lalu masuk kembali.');
         }
+        if (role === 'pemilik' && !isAllowedOwnerEmail(authData.user.email)) {
+          await supabase.auth.signOut();
+          throw new Error('Akses ditolak. Hanya 1 akun pemilik utama yang diizinkan.');
+        }
 
         let latestSenderId: string | null = null;
         if (role === 'pemilik') {
@@ -97,7 +102,11 @@ export function ChatWorkspace({ role }: { role: Role }) {
         setUserId(authData.user.id);
         setMyName(myProfileResult.data.full_name);
         const availableMembers = (contactsResult.data ?? []) as ChatMember[];
-        const availableContacts = availableMembers.filter((member) => member.role === contactRole);
+        const configuredOwnerEmail = getConfiguredOwnerEmail();
+        const roleContacts = availableMembers.filter((member) => member.role === contactRole);
+        const availableContacts = contactRole === 'pemilik' && roleContacts.length > 1 && !configuredOwnerEmail
+          ? roleContacts.slice(0, 1)
+          : roleContacts;
         setMembers(availableMembers);
         setContacts(availableContacts);
         const defaultContactId = latestSenderId && availableContacts.some((contact) => contact.id === latestSenderId)
