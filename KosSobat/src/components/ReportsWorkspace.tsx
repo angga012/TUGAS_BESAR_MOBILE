@@ -83,14 +83,24 @@ export function ReportsWorkspace({ role }: { role: Role }) {
         if (propertyError) throw propertyError;
         if (!property) throw new Error('Akun pemilik belum terhubung dengan data properti kos.');
         propertyId = property.id;
+      } else {
+        const { data: resident, error: residentError } = await supabase
+          .from('users')
+          .select('property_id')
+          .eq('id', auth.user.id)
+          .single();
+        if (residentError) throw residentError;
+        if (!resident?.property_id) throw new Error('Akun belum terhubung dengan properti kos.');
+        propertyId = resident.property_id;
       }
 
       let query = supabase.from('maintenance_reports')
         .select('id, resident_id, property_id, title, description, status, created_at, attachment_path')
+        .eq('property_id', propertyId!)
         .order('created_at', { ascending: false });
-      query = role === 'pemilik'
-        ? query.eq('property_id', propertyId!)
-        : query.eq('resident_id', auth.user.id);
+      if (role === 'penghuni') {
+        query = query.neq('resident_id', auth.user.id);
+      }
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
       const rows = (data ?? []) as Report[];

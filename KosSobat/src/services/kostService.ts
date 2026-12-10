@@ -19,18 +19,28 @@ export async function getDashboardData(): Promise<DashboardData> {
   if (authError) throw authError;
   if (!authData.user) throw new Error('Silakan masuk untuk melihat data dashboard.');
 
-  const [profileResult, invoiceResult, announcementResult, reportResult] = await Promise.all([
-    supabase.from('users').select('id, full_name, room, boarding_house_name').eq('id', authData.user.id).single(),
+  const [profileResult, invoiceResult, announcementResult] = await Promise.all([
+    supabase.from('users').select('id, full_name, room, boarding_house_name, property_id').eq('id', authData.user.id).single(),
     supabase.from('invoices').select('id, period, total, due_date, status, description').eq('resident_id', authData.user.id).order('due_date', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('announcements').select('id, category, title, content, published_at, manager_note').order('published_at', { ascending: false }).limit(10),
-    supabase.from('maintenance_reports').select('id, title, status, created_at').eq('resident_id', authData.user.id).order('created_at', { ascending: false }).limit(10),
   ]);
 
   if (profileResult.error) throw profileResult.error;
   if (invoiceResult.error) throw invoiceResult.error;
   if (announcementResult.error) throw announcementResult.error;
-  if (reportResult.error) throw reportResult.error;
   if (!profileResult.data) throw new Error('Profil akun belum tersedia di tabel profiles.');
+
+  const reportResult = profileResult.data.property_id
+    ? await supabase
+        .from('maintenance_reports')
+        .select('id, title, status, created_at')
+        .eq('property_id', profileResult.data.property_id)
+        .neq('resident_id', authData.user.id)
+        .order('created_at', { ascending: false })
+        .limit(10)
+    : { data: [], error: null };
+
+  if (reportResult.error) throw reportResult.error;
 
   const invoice = invoiceResult.data;
   const dueDate = invoice?.due_date ? new Date(invoice.due_date) : null;
