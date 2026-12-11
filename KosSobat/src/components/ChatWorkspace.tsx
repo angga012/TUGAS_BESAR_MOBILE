@@ -8,14 +8,13 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TextInput, TouchableOpacity } from './typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { getConfiguredOwnerEmail, isAllowedOwnerEmail } from '../services/supabaseAuth';
+import { formatLocalizedDate, useLanguage } from '../services/localization';
 
 type Role = 'penghuni' | 'pemilik';
 type ChatMode = 'grup' | 'personal';
@@ -36,6 +35,7 @@ interface ChatMessage {
 }
 
 export function ChatWorkspace({ role }: { role: Role }) {
+  const { language } = useLanguage();
   const [mode, setMode] = useState<ChatMode>(role === 'pemilik' ? 'personal' : 'grup');
   const [userId, setUserId] = useState<string | null>(null);
   const [myName, setMyName] = useState('');
@@ -67,7 +67,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
       try {
         const { data: authData, error: authError } = await supabase.auth.getUser();
         if (authError) throw authError;
-        if (!authData.user) throw new Error('Silakan masuk untuk membuka chat.');
+        if (!authData.user) throw new Error('Silakan masuk untuk membuka percakapan.');
 
         const [myProfileResult, contactsResult] = await Promise.all([
           supabase.from('users').select('id, full_name, role, room').eq('id', authData.user.id).single(),
@@ -118,7 +118,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
             : defaultContactId,
         );
       } catch (loadError) {
-        if (isActive) setError(loadError instanceof Error ? loadError.message : 'Gagal memuat data chat.');
+        if (isActive) setError(loadError instanceof Error ? loadError.message : 'Gagal memuat percakapan.');
       } finally {
         if (isActive) setIsLoading(false);
       }
@@ -241,7 +241,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
     const content = draft.trim();
     if (!content || !userId || isSending) return;
     if (mode === 'personal' && !selectedContactId) {
-      setError(`Belum ada akun ${contactRole === 'pemilik' ? 'pemilik' : 'penghuni'} yang tersedia untuk diajak chat.`);
+      setError(`Belum ada akun ${contactRole === 'pemilik' ? 'pemilik' : 'penghuni'} yang tersedia untuk diajak bertukar pesan.`);
       return;
     }
 
@@ -264,7 +264,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
   };
 
   const formatTime = (value: string) =>
-    new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    formatLocalizedDate(value, language, { hour: '2-digit', minute: '2-digit' });
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -275,7 +275,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
         </TouchableOpacity>
         <View style={styles.headerText}>
           <Text style={styles.eyebrow}>{myName || 'KOS SOBAT'}</Text>
-          <Text style={styles.title}>{role === 'pemilik' ? 'Forum Pengelola' : 'Chat & Forum'}</Text>
+          <Text style={styles.title}>{role === 'pemilik' ? 'Forum Pengelola' : 'Pesan & Forum'}</Text>
         </View>
       </View>
 
@@ -293,7 +293,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
               <MessageSquare size={16} color={mode === tab ? '#2563EB' : '#64748B'} />
             )}
             <Text style={[styles.tabText, mode === tab && styles.activeTabText]}>
-              {tab === 'grup' ? 'Grup penghuni & pemilik' : role === 'pemilik' ? 'Chat penghuni' : 'Chat pemilik'}
+              {tab === 'grup' ? 'Grup penghuni & pemilik' : role === 'pemilik' ? 'Pesan penghuni' : 'Pesan pemilik'}
             </Text>
           </TouchableOpacity>
         ))}
@@ -379,6 +379,7 @@ export function ChatWorkspace({ role }: { role: Role }) {
         <View style={styles.composer}>
           <TextInput
             style={styles.input}
+            underlineColorAndroid="transparent"
             placeholder={mode === 'grup' ? 'Tulis pesan untuk penghuni dan pemilik...' : 'Tulis pesan...'}
             placeholderTextColor="#94A3B8"
             value={draft}
@@ -405,13 +406,13 @@ export function ChatWorkspace({ role }: { role: Role }) {
           style={styles.navItem}
           onPress={() => router.replace(role === 'pemilik' ? '/owner-home' : '/home')}
           accessibilityRole="button"
-          accessibilityLabel="Home">
+          accessibilityLabel="Beranda">
           <Home size={21} color="#64748B" />
-          <Text style={styles.navLabel}>Home</Text>
+          <Text style={styles.navLabel}>Beranda</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Chat aktif">
+        <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Pesan aktif">
           <MessageSquare size={21} color="#2563EB" />
-          <Text style={[styles.navLabel, styles.navLabelActive]}>Chat</Text>
+          <Text style={[styles.navLabel, styles.navLabelActive]}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.navItem}
@@ -477,7 +478,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, maxHeight: 110, minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16, backgroundColor: '#F8FAFC', color: '#0F172A', fontSize: 14 },
   sendButton: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },
   disabledButton: { opacity: 0.5 },
-  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 10, paddingBottom: 20, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0' },
   navItem: { minWidth: 64, alignItems: 'center', justifyContent: 'center', gap: 3 },
   navLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
   navLabelActive: { color: '#2563EB', fontWeight: '800' },

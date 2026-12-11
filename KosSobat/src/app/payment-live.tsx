@@ -2,12 +2,14 @@ import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { ArrowLeft, Camera, CheckCircle2, Clock3, CreditCard, ImagePlus, Receipt, RefreshCw, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getPendingPaymentInvoiceIds, isNetworkError, readOfflineCache, writeOfflineCache, syncQueuedPaymentConfirmations } from '../services/offlineStorage';
 import { submitPaymentConfirmation } from '../services/kostService';
 import { createPaymentProofSignedUrl, type PaymentProofPhoto } from '../services/paymentProof';
 import { getSupabase } from '../services/supabase';
+import { formatLocalizedDate, useLanguage, useLocalizedAlert } from '../services/localization';
 
 type Invoice = {
   id: string;
@@ -20,6 +22,8 @@ type Invoice = {
 };
 
 export default function PaymentScreen() {
+  const { language } = useLanguage();
+  const showAlert = useLocalizedAlert();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [proofsByInvoice, setProofsByInvoice] = useState<Record<string, PaymentProofPhoto>>({});
   const [userId, setUserId] = useState('');
@@ -49,7 +53,7 @@ export default function PaymentScreen() {
         setOfflineSavedAt(previous.savedAt);
         setLoading(false);
       }
-      try { await syncQueuedPaymentConfirmations(); } catch (syncError) { console.warn('Konfirmasi offline masih menunggu:', syncError); }
+      try { await syncQueuedPaymentConfirmations(); } catch (syncError) { console.warn('Konfirmasi tanpa koneksi internet masih menunggu:', syncError); }
       const { data, error: queryError } = await supabase.from('invoices').select('id, period, total, due_date, status, description').eq('resident_id', user.id).order('due_date', { ascending: false });
       if (queryError) throw queryError;
       const { data: confirmations, error: confirmationError } = await supabase
@@ -111,7 +115,7 @@ export default function PaymentScreen() {
         }));
       }
     } catch (pickerError) {
-      Alert.alert('Foto tidak dapat dipilih', pickerError instanceof Error ? pickerError.message : 'Silakan coba lagi.');
+      showAlert('Foto tidak dapat dipilih', pickerError instanceof Error ? pickerError.message : 'Silakan coba lagi.');
     }
   };
 
@@ -119,7 +123,7 @@ export default function PaymentScreen() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
+        showAlert(
           'Izin kamera diperlukan',
           permission.canAskAgain
             ? 'Izinkan KosSobat memakai kamera untuk memotret bukti transfer.'
@@ -144,7 +148,7 @@ export default function PaymentScreen() {
         }));
       }
     } catch (cameraError) {
-      Alert.alert('Kamera tidak dapat dibuka', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
+      showAlert('Kamera tidak dapat dibuka', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
     }
   };
 
@@ -159,7 +163,7 @@ export default function PaymentScreen() {
   const confirmPayment = async (invoiceId: string) => {
     const selectedProof = proofsByInvoice[invoiceId];
     if (!selectedProof) {
-      Alert.alert('Bukti pembayaran diperlukan', 'Foto atau pilih bukti transfer/pembayaran terlebih dahulu sebelum mengirim konfirmasi.');
+      showAlert('Bukti pembayaran diperlukan', 'Foto atau pilih bukti transfer/pembayaran terlebih dahulu sebelum mengirim konfirmasi.');
       return;
     }
 
@@ -173,15 +177,15 @@ export default function PaymentScreen() {
       removeProof(invoiceId);
       if (result.queued) setIsOffline(true);
       if (userId) await writeOfflineCache(`payments:${userId}`, updated);
-      Alert.alert(result.queued ? 'Konfirmasi disimpan sementara' : 'Bukti & konfirmasi terkirim', result.queued
+      showAlert(result.queued ? 'Konfirmasi disimpan sementara' : 'Bukti & konfirmasi terkirim', result.queued
         ? 'Bukti pembayaran disimpan di perangkat dan akan dikirim otomatis saat koneksi kembali.'
         : 'Bukti pembayaran sudah dikirim untuk diperiksa pemilik kos.');
     } catch (submitError) {
-      Alert.alert('Gagal mengirim konfirmasi', submitError instanceof Error ? submitError.message : 'Silakan coba lagi.');
+      showAlert('Gagal mengirim konfirmasi', submitError instanceof Error ? submitError.message : 'Silakan coba lagi.');
     } finally { setSending(null); }
   };
 
-  const formatDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const formatDate = (date: string) => formatLocalizedDate(new Date(`${date}T00:00:00`), language, { day: 'numeric', month: 'long', year: 'numeric' });
   const formatCurrency = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`;
   const statusLabel = (status: Invoice['status']) => status === 'paid' ? 'Lunas' : status === 'pending' ? 'Menunggu verifikasi' : 'Belum dibayar';
 
@@ -192,7 +196,7 @@ export default function PaymentScreen() {
       <Text style={styles.heading}>Tagihan & Pembayaran</Text>
       <TouchableOpacity style={styles.icon} onPress={() => void load()}><RefreshCw size={17} color="#2563EB" /></TouchableOpacity>
     </View>
-    {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Mode offline. Menampilkan data tersimpan{offlineSavedAt ? ` (${new Date(offlineSavedAt).toLocaleString('id-ID')})` : ''}. Konfirmasi pembayaran akan dikirim saat online.</Text></View> : null}
+    {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Tanpa koneksi internet. Menampilkan data tersimpan{offlineSavedAt ? ` (${new Date(offlineSavedAt).toLocaleString('id-ID')})` : ''}. Konfirmasi pembayaran akan dikirim saat perangkat terhubung kembali ke internet.</Text></View> : null}
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.retry} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
       {invoices.length === 0 ? <View style={styles.empty}><Receipt size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Belum ada tagihan</Text><Text style={styles.sub}>Tagihan yang diterbitkan pengelola akan tampil di sini.</Text></View> : invoices.map((invoice) => {
         const selectedProof = proofsByInvoice[invoice.id];

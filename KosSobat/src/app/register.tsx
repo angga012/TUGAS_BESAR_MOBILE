@@ -1,53 +1,85 @@
 import React, { useState } from 'react';
 import {
   View,
-  Text,
-  TextInput,
-  TouchableOpacity,
   ScrollView,
   StyleSheet,
   StatusBar,
   Platform,
   KeyboardAvoidingView,
   Image,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text, TextInput, TouchableOpacity } from '../components/typography';
+import type { TextInputProps } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { registerApi } from '../services/supabaseAuth';
+import { registerApi, type AddressPartsPayload } from '../services/supabaseAuth';
+import {
+  formatAddressParts,
+  normalizeAddressSegment,
+  sanitizeAddressParts,
+  sanitizeDigitsOnly,
+  validateOriginAddress,
+} from '../services/address';
 import {
   ArrowLeft,
-  UserPlus,
   Briefcase,
   ShieldCheck,
   User,
   Building2,
   Mail,
   Smartphone,
-  GraduationCap,
   Lock,
   Eye,
   EyeOff,
   Check,
   MapPin,
-  Zap,
 } from 'lucide-react-native';
+
+export {
+  formatAddressParts,
+  normalizeAddressSegment,
+  sanitizeAddressParts,
+  sanitizeDigitsOnly,
+  validateOriginAddress,
+};
 
 const APP_LOGO = require('../Prototype/logo.png');
 
-type StatusAktivitas = 'mahasiswa' | 'karyawan';
+function FormTextInput({ style, ...props }: TextInputProps) {
+  return (
+    <TextInput
+      {...props}
+      underlineColorAndroid="transparent"
+      selectionColor="#2563EB"
+      style={[
+        { outlineWidth: 0, outlineColor: 'transparent' },
+        style,
+      ]}
+    />
+  );
+}
 
 export default function RegisterScreen() {
-
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   // ==========================================
   // STATE REGISTER PENGHUNI
   // ==========================================
   const [namaPenghuni, setNamaPenghuni] = useState('');
   const [waPenghuni, setWaPenghuni] = useState('');
   const [emailPenghuni, setEmailPenghuni] = useState('');
-  const [alamatAsalPenghuni, setAlamatAsalPenghuni] = useState('');
-  const [statusAktivitas, setStatusAktivitas] = useState<StatusAktivitas>('mahasiswa');
+  const [pekerjaanPenghuni, setPekerjaanPenghuni] = useState('');
   const [instansiJurusan, setInstansiJurusan] = useState('');
   const [namaKosPenghuni, setNamaKosPenghuni] = useState('');
+  const [jalanAsal, setJalanAsal] = useState('');
+  const [rtAsal, setRtAsal] = useState('');
+  const [rwAsal, setRwAsal] = useState('');
+  const [desaAsal, setDesaAsal] = useState('');
+  const [kecamatanAsal, setKecamatanAsal] = useState('');
+  const [kabupatenAsal, setKabupatenAsal] = useState('');
+  const [provinsiAsal, setProvinsiAsal] = useState('');
+  const [kodePosAsal, setKodePosAsal] = useState('');
   const [nomorKamarPenghuni, setNomorKamarPenghuni] = useState('');
   const [lantaiKamarPenghuni, setLantaiKamarPenghuni] = useState('');
 
@@ -63,10 +95,27 @@ export default function RegisterScreen() {
   // Submit Handler Penghuni
   const handleRegisterPenghuni = async () => {
     setFormError(null);
-    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !alamatAsalPenghuni.trim() || !instansiJurusan.trim() || !nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim() || !sandiPenghuni || !konfirmasiSandiPenghuni) {
-      setFormError('Semua data wajib diisi, termasuk alamat asal, kamar, dan lantai.');
+    if (!namaPenghuni.trim() || !waPenghuni.trim() || !emailPenghuni.trim() || !pekerjaanPenghuni.trim() || !nomorKamarPenghuni.trim() || !lantaiKamarPenghuni.trim() || !sandiPenghuni || !konfirmasiSandiPenghuni) {
+      setFormError('Semua data wajib diisi, termasuk identitas, kamar, dan lantai.');
       return;
     }
+
+    const rawOriginAddress: AddressPartsPayload = {
+      street: jalanAsal,
+      rt: rtAsal,
+      rw: rwAsal,
+      village: desaAsal,
+      district: kecamatanAsal,
+      city: kabupatenAsal,
+      province: provinsiAsal,
+      postalCode: kodePosAsal,
+    };
+    const addressError = validateOriginAddress(rawOriginAddress);
+    if (addressError) {
+      setFormError(addressError);
+      return;
+    }
+
     if (!Number.isInteger(Number(nomorKamarPenghuni)) || Number(nomorKamarPenghuni) < 1) {
       setFormError('Nomor kamar harus berupa angka minimal 1.');
       return;
@@ -88,6 +137,10 @@ export default function RegisterScreen() {
       return;
     }
 
+    const formattedOriginAddress = formatAddressParts(
+      sanitizeAddressParts(rawOriginAddress),
+    );
+
     setIsSubmitting(true);
     try {
       const result = await registerApi({
@@ -95,10 +148,10 @@ export default function RegisterScreen() {
         password: sandiPenghuni,
         phone: waPenghuni,
         name: namaPenghuni,
-        originAddress: alamatAsalPenghuni,
+        originAddress: formattedOriginAddress,
         role: 'penghuni',
-        activityStatus: statusAktivitas,
-        institution: instansiJurusan,
+        activityStatus: pekerjaanPenghuni.trim(),
+        institution: instansiJurusan.trim() || undefined,
         boardingHouseName: namaKosPenghuni.trim() || undefined,
         room: nomorKamarPenghuni,
         floor: lantaiKamarPenghuni,
@@ -117,7 +170,7 @@ export default function RegisterScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="light-content" backgroundColor="#1D4ED8" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}>
@@ -125,51 +178,56 @@ export default function RegisterScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
-
-          {/* 1. Top Bar Navigation (Bersih & Rapi) */}
-          <View style={styles.topBar}>
+          <View
+            style={[
+              styles.heroBanner,
+              {
+                height: Math.max(windowHeight * 0.34, 280),
+                paddingTop: Math.max(insets.top, 12),
+              },
+            ]}>
             <TouchableOpacity
               style={styles.circleBtn}
-              activeOpacity={0.7}
-              onPress={() => router.canGoBack() ? router.back() : router.replace('/')}>
-              <ArrowLeft size={19} color="#0F172A" />
+              accessibilityLabel="Kembali"
+              activeOpacity={0.75}
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/');
+                }
+              }}>
+              <ArrowLeft size={22} color="#0F172A" />
             </TouchableOpacity>
 
-            <View style={styles.registerBadgeRow}>
-              <Text style={styles.registerBadgeText}>Register Penghuni</Text>
-              <View style={styles.userAvatarCircle}>
-                <UserPlus size={12} color="#FFFFFF" />
+            <View style={styles.heroRow}>
+              <View style={styles.heroTextColumn}>
+                <Text style={styles.heroTitle}>
+                  {'Daftar,\nAkun Penghuni!'}
+                </Text>
+                <Text style={styles.heroSubtitle}>
+                  Bergabung dengan hunian kos
+                </Text>
+              </View>
+              <View style={styles.mainBrandLogo}>
+                <View style={styles.logoCircle}>
+                  <Image
+                    accessibilityLabel="Logo KosSobat"
+                    source={APP_LOGO}
+                    style={styles.brandLogoImage}
+                    resizeMode="cover"
+                  />
+                </View>
               </View>
             </View>
           </View>
 
-          {/* 2. Logo Utama di Bagian Atas */}
-          <View style={styles.topLogoContainer}>
-            <Image
-              source={APP_LOGO}
-              style={styles.mainBrandLogo}
-              resizeMode="contain"
-            />
-          </View>
-
-          {/* 3. Judul & Subtitle Penghuni */}
-          <View style={styles.heroCenter}>
-            <View style={styles.stepBadge}>
-              <Briefcase size={12} color="#2563EB" />
-              <Text style={styles.stepBadgeText}>Langkah 1 dari 2 • Data Diri & Unit</Text>
-            </View>
-            <Text style={styles.pageTitle}>Daftar Akun Penghuni</Text>
-            <Text style={styles.pageSubtitle}>
-              Bergabung dengan hunian kos dan nikmati kemudahan bayar sewa, keluhan
-              kamar, serta akses fasilitas digital.
-            </Text>
-          </View>
-
-          {/* ============================================================== */}
-          {/* FORM REGISTRASI PENGHUNI                                       */}
-          {/* ============================================================== */}
-          <View style={{ gap: 14 }}>
-              {/* Card 1: Identitas Diri */}
+          <View
+            style={[
+              styles.formPanel,
+              { paddingBottom: Math.max(insets.bottom, 20) + 16 },
+            ]}>
+            <View style={styles.formContent}>
               <View style={styles.cardSection}>
                 <View style={styles.sectionHeaderRow}>
                   <User size={18} color="#2563EB" />
@@ -179,13 +237,13 @@ export default function RegisterScreen() {
                 {/* Nama Lengkap */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>
-                    Nama Lengkap (Sesuai KTP) <Text style={styles.requiredStar}>*</Text>
+                    Nama Lengkap <Text style={styles.requiredStar}>*</Text>
                   </Text>
                   <View style={styles.inputWrap}>
                     <User size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
-                      placeholder="Nama sesuai KTP"
+                      placeholder="Nama Lengkap"
                       placeholderTextColor="#94A3B8"
                       value={namaPenghuni}
                       onChangeText={setNamaPenghuni}
@@ -196,11 +254,11 @@ export default function RegisterScreen() {
                 {/* WhatsApp */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>
-                    Nomor WhatsApp Aktif <Text style={styles.requiredStar}>*</Text>
+                    Nomor Telepon Aktif <Text style={styles.requiredStar}>*</Text>
                   </Text>
                   <View style={styles.inputWrap}>
                     <Smartphone size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
                       placeholder="0812-XXXX-XXXX"
                       placeholderTextColor="#94A3B8"
@@ -209,22 +267,16 @@ export default function RegisterScreen() {
                       keyboardType="phone-pad"
                     />
                   </View>
-                  <View style={styles.infoHintRow}>
-                    <Zap size={13} color="#2563EB" />
-                    <Text style={styles.infoHintText}>
-                      Untuk billing sewa otomatis & pengumuman mendesak kos
-                    </Text>
-                  </View>
                 </View>
 
                 {/* Email */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>
-                    Email Aktif <Text style={styles.requiredStar}>*</Text>
+                    Alamat surel aktif <Text style={styles.requiredStar}>*</Text>
                   </Text>
                   <View style={styles.inputWrap}>
                     <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
                       placeholder="nama@email.com"
                       placeholderTextColor="#94A3B8"
@@ -236,81 +288,33 @@ export default function RegisterScreen() {
                   </View>
                 </View>
 
-                {/* Alamat Asal */}
+                {/* Pekerjaan */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Alamat Asal <Text style={styles.requiredStar}>*</Text></Text>
-                  <View style={[styles.inputWrap, { height: 'auto', paddingVertical: 10 }]}>
-                    <MapPin size={18} color="#94A3B8" style={[styles.inputIcon, { marginTop: 2 }]} />
-                    <TextInput
-                      style={[styles.textInput, { minHeight: 48, textAlignVertical: 'top' }]}
-                      placeholder="Alamat domisili asal: jalan, kelurahan, kota/kabupaten"
+                  <Text style={styles.inputLabel}>
+                    Pekerjaan <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <Briefcase size={18} color="#94A3B8" style={styles.inputIcon} />
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Tulis pekerjaan Anda"
                       placeholderTextColor="#94A3B8"
-                      value={alamatAsalPenghuni}
-                      onChangeText={setAlamatAsalPenghuni}
-                      multiline
+                      value={pekerjaanPenghuni}
+                      onChangeText={setPekerjaanPenghuni}
                     />
                   </View>
                 </View>
 
-                {/* Status Aktivitas */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>
-                    Status Aktivitas <Text style={styles.requiredStar}>*</Text>
-                  </Text>
-                  <View style={styles.statusButtonsRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        statusAktivitas === 'mahasiswa' && styles.statusBtnActive,
-                      ]}
-                      onPress={() => setStatusAktivitas('mahasiswa')}
-                      activeOpacity={0.8}>
-                      <GraduationCap
-                        size={16}
-                        color={statusAktivitas === 'mahasiswa' ? '#FFFFFF' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          statusAktivitas === 'mahasiswa' && styles.statusBtnTextActive,
-                        ]}>
-                        Mahasiswa
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[
-                        styles.statusBtn,
-                        statusAktivitas === 'karyawan' && styles.statusBtnActive,
-                      ]}
-                      onPress={() => setStatusAktivitas('karyawan')}
-                      activeOpacity={0.8}>
-                      <Briefcase
-                        size={16}
-                        color={statusAktivitas === 'karyawan' ? '#FFFFFF' : '#475569'}
-                      />
-                      <Text
-                        style={[
-                          styles.statusBtnText,
-                          statusAktivitas === 'karyawan' && styles.statusBtnTextActive,
-                        ]}>
-                        Karyawan
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <Text style={[styles.inputLabel, { marginTop: 6 }]}>
-                    {statusAktivitas === 'mahasiswa' ? 'Kampus & Jurusan' : 'Perusahaan / Tempat Kerja'} <Text style={styles.requiredStar}>*</Text>
+                    Instansi / Keterangan{' '}
+                    <Text style={styles.optionalText}>(Opsional)</Text>
                   </Text>
                   <View style={styles.inputWrap}>
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
-                      placeholder={
-                        statusAktivitas === 'mahasiswa'
-                          ? 'Nama Kampus & Jurusan (misal: UMM - DKV)'
-                          : 'Nama Perusahaan / Tempat Kerja'
-                      }
+                      placeholder="Nama kampus & jurusan, perusahaan, dll."
                       placeholderTextColor="#94A3B8"
                       value={instansiJurusan}
                       onChangeText={setInstansiJurusan}
@@ -332,7 +336,7 @@ export default function RegisterScreen() {
                   <Text style={styles.inputLabel}>Nama Kos <Text style={styles.optionalText}>(Opsional)</Text></Text>
                   <View style={styles.inputWrap}>
                     <Building2 size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
                       placeholder="Kosongkan untuk otomatis ke kos utama"
                       placeholderTextColor="#94A3B8"
@@ -346,7 +350,7 @@ export default function RegisterScreen() {
                   <View style={[styles.inputGroup, styles.roomInputField]}>
                     <Text style={styles.inputLabel}>Nomor Kamar <Text style={styles.requiredStar}>*</Text></Text>
                     <View style={styles.inputWrap}>
-                      <TextInput
+                      <FormTextInput
                         style={[styles.textInput, { paddingLeft: 12 }]}
                         placeholder="Contoh: 4"
                         placeholderTextColor="#94A3B8"
@@ -358,7 +362,7 @@ export default function RegisterScreen() {
                   <View style={[styles.inputGroup, styles.roomFloorInput]}>
                     <Text style={styles.inputLabel}>Lantai <Text style={styles.requiredStar}>*</Text></Text>
                     <View style={styles.inputWrap}>
-                      <TextInput
+                      <FormTextInput
                         style={[styles.textInput, { paddingLeft: 12 }]}
                         placeholder="Contoh: 2"
                         placeholderTextColor="#94A3B8"
@@ -367,6 +371,149 @@ export default function RegisterScreen() {
                         keyboardType="number-pad"
                       />
                     </View>
+                  </View>
+                </View>
+
+                <View style={styles.sectionDivider} />
+
+                {/* Sub-bagian Alamat Asal */}
+                <View style={styles.subSectionHeaderRow}>
+                  <MapPin size={16} color="#2563EB" />
+                  <Text style={styles.subSectionTitle}>Alamat Asal</Text>
+                </View>
+
+                {/* 1. Jalan / Detail Jalan & No. Rumah */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Jalan / No. Rumah <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <MapPin size={18} color="#94A3B8" style={styles.inputIcon} />
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Contoh: Jl. Pasangrahan No. 12"
+                      placeholderTextColor="#94A3B8"
+                      value={jalanAsal}
+                      onChangeText={setJalanAsal}
+                    />
+                  </View>
+                </View>
+
+                {/* 2. RT dan RW */}
+                <View style={styles.rtRwRow}>
+                  <View style={[styles.inputGroup, styles.rtRwField]}>
+                    <Text style={styles.inputLabel}>
+                      RT <Text style={styles.requiredStar}>*</Text>
+                    </Text>
+                    <View style={styles.inputWrap}>
+                      <FormTextInput
+                        style={styles.textInput}
+                        placeholder="Contoh: 002"
+                        placeholderTextColor="#94A3B8"
+                        value={rtAsal}
+                        onChangeText={(text) => setRtAsal(sanitizeDigitsOnly(text, 3))}
+                        keyboardType="number-pad"
+                        maxLength={3}
+                      />
+                    </View>
+                  </View>
+                  <View style={[styles.inputGroup, styles.rtRwField]}>
+                    <Text style={styles.inputLabel}>
+                      RW <Text style={styles.requiredStar}>*</Text>
+                    </Text>
+                    <View style={styles.inputWrap}>
+                      <FormTextInput
+                        style={styles.textInput}
+                        placeholder="Contoh: 003"
+                        placeholderTextColor="#94A3B8"
+                        value={rwAsal}
+                        onChangeText={(text) => setRwAsal(sanitizeDigitsOnly(text, 3))}
+                        keyboardType="number-pad"
+                        maxLength={3}
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                {/* 3. Desa / Kelurahan */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Desa / Kelurahan <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Contoh: Desa / Kelurahan"
+                      placeholderTextColor="#94A3B8"
+                      value={desaAsal}
+                      onChangeText={setDesaAsal}
+                    />
+                  </View>
+                </View>
+
+                {/* 4. Kecamatan */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Kecamatan <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Contoh: Kecamatan"
+                      placeholderTextColor="#94A3B8"
+                      value={kecamatanAsal}
+                      onChangeText={setKecamatanAsal}
+                    />
+                  </View>
+                </View>
+
+                {/* 5. Kabupaten / Kota */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Kabupaten / Kota <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Contoh: Kabupaten / Kota"
+                      placeholderTextColor="#94A3B8"
+                      value={kabupatenAsal}
+                      onChangeText={setKabupatenAsal}
+                    />
+                  </View>
+                </View>
+
+                {/* 6. Provinsi */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Provinsi <Text style={styles.requiredStar}>*</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Provinsi, misal: Jawa Timur"
+                      placeholderTextColor="#94A3B8"
+                      value={provinsiAsal}
+                      onChangeText={setProvinsiAsal}
+                    />
+                  </View>
+                </View>
+
+                {/* 7. Kode Pos (Opsional, numerik) */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    Kode Pos <Text style={styles.optionalText}>(Opsional)</Text>
+                  </Text>
+                  <View style={styles.inputWrap}>
+                    <FormTextInput
+                      style={styles.textInput}
+                      placeholder="Contoh: 65141"
+                      placeholderTextColor="#94A3B8"
+                      value={kodePosAsal}
+                      onChangeText={(text) => setKodePosAsal(sanitizeDigitsOnly(text, 5))}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                    />
                   </View>
                 </View>
               </View>
@@ -385,7 +532,7 @@ export default function RegisterScreen() {
                   </Text>
                   <View style={styles.inputWrap}>
                     <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
                       placeholder="Minimal 8 karakter"
                       placeholderTextColor="#94A3B8"
@@ -412,7 +559,7 @@ export default function RegisterScreen() {
                   </Text>
                   <View style={styles.inputWrap}>
                     <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-                    <TextInput
+                    <FormTextInput
                       style={styles.textInput}
                       placeholder="Ulangi kata sandi baru"
                       placeholderTextColor="#94A3B8"
@@ -466,19 +613,20 @@ export default function RegisterScreen() {
                   {isSubmitting ? 'Mendaftarkan akun...' : 'Daftar ➔'}
                 </Text>
               </TouchableOpacity>
-          </View>
+            </View>
 
-          {/* Footer: Kembali ke Login */}
-          <View style={styles.footerWrap}>
-            <Text style={styles.footerNote}>Sudah punya akun KosSobat? </Text>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => router.push('/')}>
-              <Text style={styles.footerLink}>Masuk di sini</Text>
-            </TouchableOpacity>
-          </View>
+            {/* Footer: Kembali ke Login */}
+            <View style={styles.footerWrap}>
+              <Text style={styles.footerNote}>Sudah punya akun? </Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => router.push('/')}>
+                <Text style={styles.footerLink}>Masuk</Text>
+              </TouchableOpacity>
+            </View>
 
-          <View style={{ height: 30 }} />
+            <View style={{ height: 16 }} />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -488,126 +636,86 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#1D4ED8',
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 24,
+    flexGrow: 1,
+    backgroundColor: '#1D4ED8',
   },
-
-  // 1. Top Bar
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    minHeight: 46,
+  heroBanner: {
+    width: '100%',
+    backgroundColor: '#1D4ED8',
+    paddingHorizontal: 24,
+    paddingBottom: 52,
+    overflow: 'hidden',
   },
   circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 2,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.12,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
   },
-  registerBadgeRow: {
+  heroRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 22,
   },
-  registerBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1E40AF',
+  heroTextColumn: {
+    flex: 1,
   },
-  userAvatarCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#1E40AF',
-    alignItems: 'center',
-    justifyContent: 'center',
+  heroTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    lineHeight: 34,
   },
-
-  // 2. Logo Utama di Atas
-  topLogoContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 6,
-    marginBottom: 8,
+  heroSubtitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 18,
+    maxWidth: 250,
   },
   mainBrandLogo: {
-    width: 220,
-    height: 115,
-  },
-
-  // 3. Hero Center
-  heroCenter: {
+    width: '30%',
+    maxWidth: 160,
+    height: 136,
+    marginTop: 2,
     alignItems: 'center',
-    marginBottom: 12,
+    justifyContent: 'center',
   },
-  stepBadge: {
-    flexDirection: 'row',
+  logoCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    gap: 5,
-    marginBottom: 8,
+    justifyContent: 'center',
   },
-  stepBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#2563EB',
+  brandLogoImage: {
+    width: 64,
+    height: 64,
   },
-  juraganBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    gap: 5,
-    marginBottom: 8,
+  formPanel: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 38,
+    borderTopRightRadius: 38,
+    marginTop: -18,
+    paddingHorizontal: 22,
+    paddingTop: 30,
   },
-  juraganBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  pageTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  pageSubtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-    lineHeight: 19,
-    paddingHorizontal: 10,
+  formContent: {
+    gap: 16,
   },
 
   // 4. Role Switcher Tab
@@ -647,17 +755,11 @@ const styles = StyleSheet.create({
 
   // Cards
   cardSection: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.03,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 2,
+    backgroundColor: 'transparent',
+    borderRadius: 0,
+    padding: 0,
+    borderWidth: 0,
+    gap: 14,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -670,7 +772,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '800',
     color: '#0F172A',
   },
@@ -693,7 +795,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   inputLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: '#1E293B',
   },
@@ -708,19 +810,19 @@ const styles = StyleSheet.create({
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#D8DEE8',
     borderRadius: 14,
     paddingHorizontal: 12,
-    height: 48,
+    height: 54,
   },
   inputIcon: {
     marginRight: 8,
   },
   textInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     color: '#0F172A',
     paddingVertical: 8,
   },
@@ -893,6 +995,29 @@ const styles = StyleSheet.create({
   roomFloorInput: {
     width: 112,
   },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 4,
+  },
+  subSectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  subSectionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  rtRwRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  rtRwField: {
+    flex: 1,
+  },
   // Tipe Kos Pemilik
   tipeKosRow: {
     flexDirection: 'row',
@@ -1024,8 +1149,8 @@ const styles = StyleSheet.create({
   // Primary Button
   primaryBtn: {
     backgroundColor: '#2563EB',
-    height: 50,
-    borderRadius: 14,
+    height: 58,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 6,
@@ -1036,7 +1161,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   primaryBtnText: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '700',
     color: '#FFFFFF',
   },

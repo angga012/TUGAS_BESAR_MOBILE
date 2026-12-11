@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
-import { AlertTriangle, Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, DoorOpen, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
+import { AlertTriangle, Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
@@ -15,6 +16,8 @@ import {
 
 type Property = { id: string; name: string; address: string; type: string; room_count: number; floor_count: number };
 
+const APP_LOGO = require('../Prototype/logo.png');
+
 const QUICK_ACTIONS = [
   { title: 'Penghuni', description: 'Kelola data penghuni', icon: Users, color: '#2563EB', background: '#EFF6FF', route: '/owner-rooms' },
   { title: 'Laporan', description: 'Lihat laporan masuk', icon: ClipboardList, color: '#DC2626', background: '#FEF2F2', route: '/owner-reports' },
@@ -25,6 +28,8 @@ const QUICK_ACTIONS = [
 export default function OwnerHomeScreen() {
   const [ownerName, setOwnerName] = useState('');
   const [property, setProperty] = useState<Property | null>(null);
+  const [occupiedRoomCount, setOccupiedRoomCount] = useState(0);
+  const [vacantRoomCount, setVacantRoomCount] = useState(0);
   const [totalIncome, setTotalIncome] = useState(0);
   const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
   const [unpaidReminders, setUnpaidReminders] = useState<UnpaidResidentReminder[]>([]);
@@ -48,6 +53,8 @@ export default function OwnerHomeScreen() {
       if (propertyError) throw propertyError;
       setProperty(data);
       if (!data) {
+        setOccupiedRoomCount(0);
+        setVacantRoomCount(0);
         setTotalIncome(0);
         setPaidInvoiceCount(0);
         setUnpaidReminders([]);
@@ -56,6 +63,9 @@ export default function OwnerHomeScreen() {
           .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
         if (residentsError) throw residentsError;
         const residentList = (residents ?? []) as ReminderResident[];
+        const occupiedCount = Math.min(residentList.length, data.room_count);
+        setOccupiedRoomCount(occupiedCount);
+        setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
         const residentIds = residentList.map((resident) => resident.id);
         if (!residentIds.length) {
           setTotalIncome(0);
@@ -98,7 +108,9 @@ export default function OwnerHomeScreen() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <View style={styles.header}>
-        <View style={styles.brand}><Building2 color="#FFFFFF" size={20} /></View>
+        <View style={styles.brand}>
+          <Image source={APP_LOGO} style={styles.brandLogo} resizeMode="cover" accessibilityLabel="Logo KosSobat" />
+        </View>
         <View style={styles.headerText}>
           <Text style={styles.headerEyebrow}>KOSSOBAT · PENGELOLA</Text>
           <Text style={styles.heading}>Beranda</Text>
@@ -187,14 +199,20 @@ export default function OwnerHomeScreen() {
 
             <View style={styles.statsRow}>
               <View style={styles.statCard}>
-                <View style={[styles.statIcon, { backgroundColor: '#EFF6FF' }]}><DoorOpen size={18} color="#2563EB" /></View>
-                <Text style={styles.statValue}>{property.room_count}</Text>
-                <Text style={styles.statLabel}>Kamar terdaftar</Text>
+                <Text style={styles.statLabel}>Kamar terisi</Text>
+                <Text style={styles.statValue}>{occupiedRoomCount}</Text>
               </View>
               <View style={styles.statCard}>
-                <View style={[styles.statIcon, { backgroundColor: '#F5F3FF' }]}><Building2 size={18} color="#7C3AED" /></View>
-                <Text style={styles.statValue}>{property.floor_count}</Text>
+                <Text style={styles.statLabel}>Kamar kosong</Text>
+                <Text style={styles.statValue}>{vacantRoomCount}</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statLabel}>Kamar terdaftar</Text>
+                <Text style={styles.statValue}>{property.room_count}</Text>
+              </View>
+              <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Lantai</Text>
+                <Text style={styles.statValue}>{property.floor_count}</Text>
               </View>
             </View>
 
@@ -228,8 +246,8 @@ export default function OwnerHomeScreen() {
         <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Beranda aktif">
           <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Chat">
-          <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Chat</Text>
+        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Pesan">
+          <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
           <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
@@ -242,7 +260,8 @@ export default function OwnerHomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   header: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderColor: '#E2E8F0' },
-  brand: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#1E40AF', alignItems: 'center', justifyContent: 'center' },
+  brand: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  brandLogo: { width: 40, height: 40, borderRadius: 12 },
   headerText: { flex: 1, gap: 2 },
   headerEyebrow: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#64748B' },
   heading: { fontSize: 18, fontWeight: '900', color: '#0F172A' },
@@ -277,11 +296,10 @@ const styles = StyleSheet.create({
   reminderItem: { color: '#78350F', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   reminderButton: { marginTop: 4, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 11, backgroundColor: '#D97706' },
   reminderButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  statsRow: { flexDirection: 'row', gap: 12 },
-  statCard: { flex: 1, minHeight: 126, justifyContent: 'center', padding: 14, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
-  statIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-  statValue: { marginTop: 8, color: '#0F172A', fontSize: 23, fontWeight: '900' },
-  statLabel: { marginTop: 1, color: '#64748B', fontSize: 11, fontWeight: '600' },
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statCard: { flex: 1, minWidth: 0, minHeight: 78, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
+  statValue: { marginTop: 1, color: '#0F172A', fontSize: 18, fontWeight: '900' },
+  statLabel: { minHeight: 26, color: '#64748B', fontSize: 9, lineHeight: 13, fontWeight: '600', textAlign: 'center' },
   section: { gap: 10 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { color: '#0F172A', fontSize: 16, fontWeight: '900' },

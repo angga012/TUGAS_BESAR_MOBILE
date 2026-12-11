@@ -44,7 +44,7 @@ export type Database = {
         origin_address: string | null;
         phone: string | null;
         role: 'penghuni' | 'pemilik';
-        activity_status: 'mahasiswa' | 'karyawan' | null;
+        activity_status: string | null;
         institution: string | null;
         room: string | null;
         floor: string | null;
@@ -83,6 +83,7 @@ export type Database = {
         content: string;
         published_at: string;
         manager_note: string | null;
+        created_by: string | null;
       }, 'title' | 'content'>;
       maintenance_reports: Table<{
         id: string;

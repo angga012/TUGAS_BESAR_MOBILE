@@ -28,20 +28,16 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
-    mono: 'ui-monospace',
+    sans: 'Poppins_400Regular',
+    serif: 'Poppins_400Regular',
+    rounded: 'Poppins_400Regular',
+    mono: 'Poppins_400Regular',
   },
   default: {
-    sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
-    mono: 'monospace',
+    sans: 'Poppins_400Regular',
+    serif: 'Poppins_400Regular',
+    rounded: 'Poppins_400Regular',
+    mono: 'Poppins_400Regular',
   },
   web: {
     sans: 'var(--font-display)',

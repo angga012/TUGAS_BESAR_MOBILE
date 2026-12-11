@@ -50,7 +50,7 @@ create table if not exists public.users (
   origin_address text,
   phone text,
   role text not null check (role in ('penghuni', 'pemilik')),
-  activity_status text check (activity_status in ('mahasiswa', 'karyawan')),
+  activity_status text,
   institution text,
   room text,
   floor text,
@@ -58,6 +58,7 @@ create table if not exists public.users (
   property_id uuid references public.properties(id) on delete set null,
   created_at timestamptz not null default now()
 );
+alter table public.users drop constraint if exists users_activity_status_check;
 alter table public.users add column if not exists origin_address text;
 
 -- Isi juga akun yang sudah terdaftar sebelum tabel users ditambahkan.
@@ -142,7 +143,13 @@ as $$
 begin
   update public.users
   set origin_address = new.origin_address,
-      institution = new.institution
+      institution = new.institution,
+      room = new.room,
+      floor = new.floor
+  where id = new.id and role = 'penghuni';
+  update public.profiles
+  set room = new.room,
+      floor = new.floor
   where id = new.id and role = 'penghuni';
   return new;
 end;
@@ -179,8 +186,11 @@ create table if not exists public.announcements (
   title text not null,
   content text not null,
   published_at timestamptz not null default now(),
-  manager_note text
+  manager_note text,
+  created_by uuid references auth.users(id) on delete set null default auth.uid()
 );
+alter table public.announcements add column if not exists created_by uuid references auth.users(id) on delete set null;
+alter table public.announcements alter column created_by set default auth.uid();
 
 create table if not exists public.payment_confirmations (
   id uuid primary key default gen_random_uuid(),
@@ -197,6 +207,9 @@ alter table public.invoices enable row level security;
 alter table public.announcements enable row level security;
 grant select on public.announcements to authenticated;
 grant insert on public.announcements to authenticated;
+grant delete on public.announcements to authenticated;
+grant update (name, phone) on public.profiles to authenticated;
+grant update (name, address, type, room_count, floor_count) on public.properties to authenticated;
 alter table public.payment_confirmations enable row level security;
 alter table public.properties enable row level security;
 alter table public.property_rooms enable row level security;
@@ -208,6 +221,49 @@ revoke select (origin_address, institution) on public.users from anon;
 grant select (origin_address, institution) on public.users to authenticated;
 revoke all on public.resident_details from anon, authenticated;
 grant select on public.resident_details to authenticated;
+grant update (room, floor) on public.resident_details to authenticated;
+
+create or replace function public.validate_resident_room_assignment()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  property_room_count integer;
+  property_floor_count integer;
+begin
+  if new.room is not distinct from old.room and new.floor is not distinct from old.floor then
+    return new;
+  end if;
+
+  if coalesce(new.room, '') !~ '^[0-9]{1,9}$'
+    or coalesce(new.floor, '') !~ '^[0-9]{1,9}$' then
+    raise exception 'Nomor kamar dan lantai harus berupa angka.';
+  end if;
+
+  select room_count, floor_count
+  into property_room_count, property_floor_count
+  from public.properties
+  where id = new.property_id;
+
+  if not found then
+    raise exception 'Properti penghuni tidak ditemukan.';
+  end if;
+  if new.room::integer < 1 or new.room::integer > property_room_count then
+    raise exception 'Nomor kamar harus berada dalam rentang jumlah kamar yang didaftarkan pemilik.';
+  end if;
+  if new.floor::integer < 1 or new.floor::integer > property_floor_count then
+    raise exception 'Nomor lantai harus berada dalam rentang lantai yang didaftarkan pemilik.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists validate_resident_room_assignment on public.resident_details;
+create trigger validate_resident_room_assignment
+  before update of room, floor on public.resident_details
+  for each row execute function public.validate_resident_room_assignment();
 
 create table if not exists public.chat_messages (
   id uuid primary key default gen_random_uuid(),
@@ -375,9 +431,8 @@ begin
     if trim(coalesce(new.raw_user_meta_data ->> 'origin_address', '')) = '' then
       raise exception 'Alamat asal wajib diisi.';
     end if;
-    if coalesce(new.raw_user_meta_data ->> 'activity_status', '') not in ('mahasiswa', 'karyawan')
-      or trim(coalesce(new.raw_user_meta_data ->> 'institution', '')) = '' then
-      raise exception 'Status dan kampus atau tempat kerja wajib diisi.';
+    if trim(coalesce(new.raw_user_meta_data ->> 'activity_status', '')) = '' then
+      raise exception 'Pekerjaan wajib diisi.';
     end if;
 
     requested_boarding_house := nullif(trim(coalesce(new.raw_user_meta_data ->> 'boarding_house_name', '')), '');
@@ -458,8 +513,8 @@ begin
       when new.raw_user_meta_data ->> 'role' = 'pemilik' or lower(new.email) = 'pemilik@kossobat.com' then 'pemilik'
       else coalesce(new.raw_user_meta_data ->> 'role', 'penghuni')
     end,
-    new.raw_user_meta_data ->> 'activity_status',
-    new.raw_user_meta_data ->> 'institution',
+    nullif(trim(new.raw_user_meta_data ->> 'activity_status'), ''),
+    nullif(trim(new.raw_user_meta_data ->> 'institution'), ''),
     new.raw_user_meta_data ->> 'room',
     new.raw_user_meta_data ->> 'floor',
     coalesce(matched_property_name, new.raw_user_meta_data ->> 'boarding_house_name'),
@@ -481,8 +536,8 @@ begin
       new.raw_user_meta_data ->> 'origin_address',
       new.raw_user_meta_data ->> 'room',
       new.raw_user_meta_data ->> 'floor',
-      new.raw_user_meta_data ->> 'activity_status',
-      new.raw_user_meta_data ->> 'institution'
+      nullif(trim(new.raw_user_meta_data ->> 'activity_status'), ''),
+      nullif(trim(new.raw_user_meta_data ->> 'institution'), '')
     )
     on conflict (id) do update set
       property_id = excluded.property_id,
@@ -507,6 +562,11 @@ create trigger on_auth_user_created
 drop policy if exists "Users can read their own profile" on public.profiles;
 create policy "Users can read their own profile"
   on public.profiles for select to authenticated using (id = (select auth.uid()));
+drop policy if exists "Owners can update their own contact profile" on public.profiles;
+create policy "Owners can update their own contact profile"
+  on public.profiles for update to authenticated
+  using (id = (select auth.uid()) and role = 'pemilik')
+  with check (id = (select auth.uid()) and role = 'pemilik');
 drop policy if exists "Users can read their own user data" on public.users;
 create policy "Users can read their own user data"
   on public.users for select to authenticated using ((select auth.uid()) is not null);
@@ -518,6 +578,23 @@ drop policy if exists "Owners can read residents in their property" on public.re
 create policy "Owners can read residents in their property"
   on public.resident_details for select to authenticated
   using (
+    exists (
+      select 1 from public.properties
+      where properties.id = resident_details.property_id
+        and properties.owner_id = (select auth.uid())
+    )
+  );
+drop policy if exists "Owners can update resident room assignments" on public.resident_details;
+create policy "Owners can update resident room assignments"
+  on public.resident_details for update to authenticated
+  using (
+    exists (
+      select 1 from public.properties
+      where properties.id = resident_details.property_id
+        and properties.owner_id = (select auth.uid())
+    )
+  )
+  with check (
     exists (
       select 1 from public.properties
       where properties.id = resident_details.property_id
@@ -569,6 +646,11 @@ create policy "Owners can publish announcements"
 drop policy if exists "Owners can read their own properties" on public.properties;
 create policy "Owners can read their own properties"
   on public.properties for select to authenticated using (owner_id = (select auth.uid()));
+drop policy if exists "Owners can update their own properties" on public.properties;
+create policy "Owners can update their own properties"
+  on public.properties for update to authenticated
+  using (owner_id = (select auth.uid()))
+  with check (owner_id = (select auth.uid()));
 drop policy if exists "Owners can read rooms in their properties" on public.property_rooms;
 create policy "Owners can read rooms in their properties"
   on public.property_rooms for select to authenticated
@@ -777,6 +859,49 @@ create policy "Owners can publish announcements"
     )
   );
 
+drop policy if exists "Residents can publish announcements to their property" on public.announcements;
+create policy "Residents can publish announcements to their property"
+  on public.announcements for insert to authenticated
+  with check (
+    property_id is not null
+    and exists (
+      select 1 from public.users
+      where users.id = (select auth.uid())
+        and users.role = 'penghuni'
+        and users.property_id = announcements.property_id
+    )
+  );
+
+drop policy if exists "Owners can delete announcements in their property" on public.announcements;
+create policy "Owners can delete announcements in their property"
+  on public.announcements for delete to authenticated
+  using (
+    property_id is not null
+    and exists (
+      select 1 from public.properties
+      where properties.id = announcements.property_id
+        and properties.owner_id = (select auth.uid())
+    )
+    and exists (
+      select 1 from public.users
+      where users.id = (select auth.uid()) and users.role = 'pemilik'
+    )
+  );
+
+drop policy if exists "Residents can delete their own announcements" on public.announcements;
+create policy "Residents can delete their own announcements"
+  on public.announcements for delete to authenticated
+  using (
+    created_by = (select auth.uid())
+    and property_id is not null
+    and exists (
+      select 1 from public.users
+      where users.id = (select auth.uid())
+        and users.role = 'penghuni'
+        and users.property_id = announcements.property_id
+    )
+  );
+
 -- Kebijakan pemilik untuk mengirim tagihan dan memverifikasi pembayaran.
 -- Fitur penagihan pemilik untuk penghuni pada properti yang sama.
 grant select, insert, update on public.invoices to authenticated;
@@ -851,6 +976,47 @@ create policy "Owners can read payment confirmations for their residents"
       where invoices.id = payment_confirmations.invoice_id
         and properties.owner_id = (select auth.uid())
     )
+  );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'profile-photos',
+  'profile-photos',
+  false,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Residents upload their profile photos" on storage.objects;
+create policy "Residents upload their profile photos"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Residents read their profile photos" on storage.objects;
+create policy "Residents read their profile photos"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "Residents replace their profile photos" on storage.objects;
+create policy "Residents replace their profile photos"
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'profile-photos'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

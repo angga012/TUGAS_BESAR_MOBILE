@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { AlertTriangle, ArrowLeft, BellRing, CheckCircle2, Clock3, Pencil, Plus, Receipt, RefreshCw, Send, UserRound, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { notifyAppEvent } from '../services/notification';
@@ -14,12 +15,15 @@ import {
   sendPaymentReminderToResident,
   type UnpaidResidentReminder,
 } from '../services/paymentReminder';
+import { formatLocalizedDate, translateText, useLanguage, useLocalizedAlert } from '../services/localization';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
 type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string };
 type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string; proof_path: string | null; proofUrl?: string | null };
 
 export default function OwnerPaymentsScreen() {
+  const { language } = useLanguage();
+  const showAlert = useLocalizedAlert();
   const [ownerId, setOwnerId] = useState('');
   const [residents, setResidents] = useState<Resident[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -149,7 +153,7 @@ export default function OwnerPaymentsScreen() {
     if (!selectedResident && !editingInvoice) return;
     const amount = Number(total.replace(/[^0-9]/g, ''));
     if (!period.trim() || !Number.isSafeInteger(amount) || amount < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-      Alert.alert('Periksa data tagihan', 'Isi periode, nominal lebih dari nol, dan tanggal jatuh tempo dengan format tahun-bulan-tanggal.');
+      showAlert('Periksa data tagihan', 'Isi periode, nominal lebih dari nol, dan tanggal jatuh tempo dengan format tahun-bulan-tanggal.');
       return;
     }
     setSaving(true);
@@ -165,7 +169,7 @@ export default function OwnerPaymentsScreen() {
         closeInvoiceModal();
         setTotal('');
         setDescription('');
-        Alert.alert('Tagihan diperbarui', `Perubahan tagihan ${residentNames[editingInvoice.resident_id] ?? 'penghuni'} berhasil disimpan.`);
+        showAlert('Tagihan diperbarui', `Perubahan tagihan ${residentNames[editingInvoice.resident_id] ?? 'penghuni'} berhasil disimpan.`);
         await load();
       } else if (selectedResident) {
         const { data: createdInvoice, error: insertError } = await getSupabase().from('invoices').insert({
@@ -181,11 +185,11 @@ export default function OwnerPaymentsScreen() {
         closeInvoiceModal();
         setTotal('');
         setDescription('');
-        Alert.alert('Tagihan diterbitkan', `Tagihan untuk ${targetName} sudah tersedia di halaman pembayaran penghuni.`);
+        showAlert('Tagihan diterbitkan', `Tagihan untuk ${targetName} sudah tersedia di halaman pembayaran penghuni.`);
         await load();
       }
     } catch (saveError) {
-      Alert.alert(editingInvoice ? 'Tagihan gagal diperbarui' : 'Tagihan gagal dibuat', saveError instanceof Error ? saveError.message : 'Silakan coba lagi.');
+      showAlert(editingInvoice ? 'Tagihan gagal diperbarui' : 'Tagihan gagal dibuat', saveError instanceof Error ? saveError.message : 'Silakan coba lagi.');
     } finally {
       setSaving(false);
     }
@@ -198,7 +202,7 @@ export default function OwnerPaymentsScreen() {
       if (updateError) throw updateError;
       await load();
     } catch (updateError) {
-      Alert.alert('Status tagihan gagal diperbarui', updateError instanceof Error ? updateError.message : 'Silakan coba lagi.');
+      showAlert('Status tagihan gagal diperbarui', updateError instanceof Error ? updateError.message : 'Silakan coba lagi.');
     } finally {
       setSaving(false);
     }
@@ -209,9 +213,9 @@ export default function OwnerPaymentsScreen() {
     setRemindingId(reminder.resident.id);
     try {
       await sendPaymentReminderToResident(ownerId, reminder, monthLabel);
-      Alert.alert('Pengingat terkirim', `Informasi tagihan bulan ${monthLabel} telah dikirim ke ${reminder.resident.full_name} melalui chat dan notifikasi.`);
+      showAlert('Pengingat terkirim', `Informasi tagihan bulan ${monthLabel} telah dikirim ke ${reminder.resident.full_name} melalui pesan dan notifikasi.`);
     } catch (remindError) {
-      Alert.alert('Gagal mengirim pengingat', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
+      showAlert('Gagal mengirim pengingat', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
     } finally {
       setRemindingId(null);
     }
@@ -222,16 +226,16 @@ export default function OwnerPaymentsScreen() {
     setRemindingId('ALL');
     try {
       await Promise.all(unconfirmedUnpaidReminders.map((item) => sendPaymentReminderToResident(ownerId, item, monthLabel)));
-      Alert.alert('Pengingat terkirim', `Pesan pengingat pembayaran ${monthLabel} berhasil dikirim ke ${unconfirmedUnpaidReminders.length} penghuni.`);
+      showAlert('Pengingat terkirim', `Pesan pengingat pembayaran ${monthLabel} berhasil dikirim ke ${unconfirmedUnpaidReminders.length} penghuni.`);
     } catch (remindError) {
-      Alert.alert('Sebagian pengingat gagal dikirim', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
+      showAlert('Sebagian pengingat gagal dikirim', remindError instanceof Error ? remindError.message : 'Silakan coba lagi.');
     } finally {
       setRemindingId(null);
     }
   };
 
   const formatCurrency = (amount: number) => `Rp ${amount.toLocaleString('id-ID')}`;
-  const formatDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const formatDate = (date: string) => formatLocalizedDate(new Date(`${date}T00:00:00`), language, { day: 'numeric', month: 'long', year: 'numeric' });
 
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -287,7 +291,7 @@ export default function OwnerPaymentsScreen() {
           <View style={styles.invoiceTop}>
             <View style={styles.receiptIcon}><Receipt size={18} color="#2563EB"/></View>
             <View style={styles.invoiceHeading}><Text style={styles.cardTitle}>{residentNames[invoice.resident_id] ?? 'Penghuni'}</Text><Text style={styles.muted}>{invoice.period} · Jatuh tempo {formatDate(invoice.due_date)}</Text></View>
-            <TouchableOpacity style={styles.editInvoiceBtn} onPress={() => openEditModal(invoice)} accessibilityRole="button" accessibilityLabel="Edit tagihan"><Pencil size={16} color="#2563EB"/></TouchableOpacity>
+            <TouchableOpacity style={styles.editInvoiceBtn} onPress={() => openEditModal(invoice)} accessibilityRole="button" accessibilityLabel="Ubah tagihan"><Pencil size={16} color="#2563EB"/></TouchableOpacity>
           </View>
           <Text style={styles.amount}>{formatCurrency(invoice.total)}</Text>
           {invoice.description ? <Text style={styles.muted}>{invoice.description}</Text> : null}
@@ -296,11 +300,11 @@ export default function OwnerPaymentsScreen() {
               <Image source={{ uri: confirmation.proofUrl }} style={styles.proofThumb} resizeMode="cover" accessibilityLabel={'Bukti pembayaran ' + (residentNames[invoice.resident_id] ?? 'Penghuni')} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.proofTitle}>Bukti pembayaran penghuni</Text>
-                <Text style={styles.muted}>Dikirim {new Date(confirmation.submitted_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}. Ketuk untuk memperbesar.</Text>
+                <Text style={styles.muted}>Dikirim {formatLocalizedDate(confirmation.submitted_at, language, { dateStyle: 'medium', timeStyle: 'short' })}. Ketuk untuk memperbesar.</Text>
               </View>
             </TouchableOpacity>
           ) : confirmation ? (
-            <Text style={styles.muted}>Konfirmasi dikirim {new Date(confirmation.submitted_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} (tanpa lampiran foto).</Text>
+            <Text style={styles.muted}>Konfirmasi dikirim {formatLocalizedDate(confirmation.submitted_at, language, { dateStyle: 'medium', timeStyle: 'short' })} (tanpa lampiran foto).</Text>
           ) : null}
           <View style={styles.statusRow}><Clock3 size={15} color={isPaid ? '#15803D' : isPending ? '#B45309' : '#64748B'}/><Text style={[styles.statusText, isPaid ? styles.paidText : isPending ? styles.pendingText : null]}>{isPaid ? 'Lunas' : isPending ? 'Menunggu verifikasi pembayaran' : 'Belum dibayar'}</Text></View>
           {isPending ? <TouchableOpacity style={styles.markPaid} disabled={saving} onPress={() => markPaid(invoice)}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><CheckCircle2 size={16} color="#FFFFFF"/><Text style={styles.smallButtonText}>Konfirmasi lunas</Text></>}</TouchableOpacity> : null}
@@ -319,12 +323,12 @@ export default function OwnerPaymentsScreen() {
 
     <Modal visible={Boolean(selectedResident || editingInvoice)} transparent animationType="fade" onRequestClose={closeInvoiceModal}>
       <View style={styles.modalBackdrop}><View style={styles.modalCard}>
-        <Text style={styles.modalTitle}>{editingInvoice ? 'Edit tagihan' : 'Buat tagihan'}</Text>
+        <Text style={styles.modalTitle}>{editingInvoice ? 'Ubah tagihan' : 'Buat tagihan'}</Text>
         <Text style={styles.muted}>{editingInvoice ? `${residentNames[editingInvoice.resident_id] ?? 'Penghuni'} · ${editingInvoice.period}` : `${selectedResident?.full_name} · Kamar ${selectedResident?.room ?? '—'}`}</Text>
-        <TextInput style={styles.input} value={period} onChangeText={setPeriod} placeholder="Periode, contoh: Desember 2026" placeholderTextColor="#94A3B8" />
-        <TextInput style={styles.input} value={total} onChangeText={setTotal} placeholder="Nominal, contoh: 750000" placeholderTextColor="#94A3B8" keyboardType="number-pad" />
-        <TextInput style={styles.input} value={dueDate} onChangeText={setDueDate} placeholder="Jatuh tempo: YYYY-MM-DD" placeholderTextColor="#94A3B8" />
-        <TextInput style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Keterangan (opsional)" placeholderTextColor="#94A3B8" multiline maxLength={500} />
+        <TextInput underlineColorAndroid="transparent" style={styles.input} value={translateText(period, language)} onChangeText={setPeriod} placeholder="Periode, contoh: Desember 2026" placeholderTextColor="#94A3B8" />
+        <TextInput underlineColorAndroid="transparent" style={styles.input} value={total} onChangeText={setTotal} placeholder="Nominal, contoh: 750000" placeholderTextColor="#94A3B8" keyboardType="number-pad" />
+        <TextInput underlineColorAndroid="transparent" style={styles.input} value={dueDate} onChangeText={setDueDate} placeholder="Jatuh tempo: YYYY-MM-DD" placeholderTextColor="#94A3B8" />
+        <TextInput underlineColorAndroid="transparent" style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Keterangan (opsional)" placeholderTextColor="#94A3B8" multiline maxLength={500} />
         <View style={styles.modalActions}><TouchableOpacity style={styles.cancelButton} onPress={closeInvoiceModal}><Text style={styles.cancelText}>Batal</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton} disabled={saving} onPress={saveInvoice}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><Send size={15} color="#FFFFFF"/><Text style={styles.primaryText}>{editingInvoice ? 'Simpan' : 'Terbitkan'}</Text></>}</TouchableOpacity></View>
       </View></View>
     </Modal>

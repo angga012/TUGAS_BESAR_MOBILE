@@ -11,14 +11,26 @@ export function isAllowedOwnerEmail(email?: string | null): boolean {
   return email?.trim().toLowerCase() === configured;
 }
 
+export interface AddressPartsPayload {
+  street: string;
+  rt: string;
+  rw: string;
+  village: string;
+  district: string;
+  city: string;
+  province: string;
+  postalCode?: string;
+}
+
 export async function registerApi(payload: {
   email: string;
   password: string;
   phone: string;
   name: string;
   originAddress?: string;
+  kosAddress?: AddressPartsPayload;
   role: 'penghuni' | 'pemilik';
-  activityStatus?: 'mahasiswa' | 'karyawan';
+  activityStatus?: string;
   institution?: string;
   room?: string;
   floor?: string;
@@ -33,6 +45,9 @@ export async function registerApi(payload: {
     throw new Error('Pendaftaran pemilik dinonaktifkan. Aplikasi hanya menggunakan 1 akun pemilik yang sudah ditentukan.');
   }
 
+  const normalizedOriginAddress = payload.originAddress?.trim() || null;
+  const normalizedPropertyAddress = payload.propertyAddress?.trim() || null;
+
   const { data, error } = await getSupabase().auth.signUp({
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
@@ -41,13 +56,25 @@ export async function registerApi(payload: {
         name: payload.name.trim(),
         phone: payload.phone.trim(),
         role: 'penghuni',
-        origin_address: payload.originAddress?.trim() || null,
-        activity_status: payload.activityStatus || null,
+        origin_address: normalizedOriginAddress,
+        kos_address: payload.kosAddress
+          ? {
+              street: payload.kosAddress.street.trim(),
+              rt: payload.kosAddress.rt.trim(),
+              rw: payload.kosAddress.rw.trim(),
+              village: payload.kosAddress.village.trim(),
+              district: payload.kosAddress.district.trim(),
+              city: payload.kosAddress.city.trim(),
+              province: payload.kosAddress.province.trim(),
+              postal_code: payload.kosAddress.postalCode?.trim() || null,
+            }
+          : null,
+        activity_status: payload.activityStatus?.trim() || null,
         institution: payload.institution?.trim() || null,
         room: payload.room?.trim() || null,
         floor: payload.floor || null,
         boarding_house_name: payload.boardingHouseName?.trim() || null,
-        property_address: payload.propertyAddress?.trim() || null,
+        property_address: normalizedPropertyAddress,
         property_type: payload.propertyType || null,
         room_count: payload.roomCount ?? null,
         floor_count: payload.floorCount ?? null,

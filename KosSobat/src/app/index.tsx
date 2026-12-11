@@ -1,24 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
-import {
-  ArrowLeft,
-  Building2,
-  Eye,
-  EyeOff,
-  Lock,
-  Mail,
-  MapPin,
-  ShieldCheck,
-  Smartphone,
-  User,
-} from "lucide-react-native";
-import React, { useState, useEffect } from "react";
-import { getSupabase } from "../services/supabase";
-import {
-  getConfiguredOwnerEmail,
-  isAllowedOwnerEmail,
-  loginApi,
-  resendSignupConfirmation,
-} from "../services/supabaseAuth";
+import { Building2, Eye, EyeOff, User } from "lucide-react-native";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -27,20 +9,30 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Text, TextInput, TouchableOpacity } from '../components/typography';
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { getSupabase } from "../services/supabase";
+import {
+  getConfiguredOwnerEmail,
+  isAllowedOwnerEmail,
+  loginApi,
+  resendSignupConfirmation,
+} from "../services/supabaseAuth";
 
 type Role = "penghuni" | "pemilik";
 
 const APP_LOGO = require("../Prototype/logo.png");
 
 export default function LoginScreen() {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams<{ role?: string; registered?: string }>();
-  const [role, setRole] = useState<Role>(params.role === "pemilik" ? "pemilik" : "penghuni");
+  const [role, setRole] = useState<Role>(
+    params.role === "pemilik" ? "pemilik" : "penghuni",
+  );
 
   // Form Penghuni
   const [penghuniIdentifier, setPenghuniIdentifier] = useState("");
@@ -49,13 +41,18 @@ export default function LoginScreen() {
 
   // Form Pemilik
   const configuredOwnerEmail = getConfiguredOwnerEmail();
-  const [pemilikIdentifier, setPemilikIdentifier] = useState(configuredOwnerEmail ?? "");
+  const [pemilikIdentifier, setPemilikIdentifier] = useState(
+    configuredOwnerEmail ?? "",
+  );
   const [pemilikPassword, setPemilikPassword] = useState("");
   const [showPemilikPassword, setShowPemilikPassword] = useState(false);
+
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [canResendConfirmation, setCanResendConfirmation] = useState(false);
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingReset, setIsSendingReset] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
 
   useEffect(() => {
@@ -63,11 +60,17 @@ export default function LoginScreen() {
     const restoreSession = async () => {
       try {
         const supabase = getSupabase();
-        const { data: { session }, error } = await supabase.auth.getSession();
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
         if (error) throw error;
         if (!session) return;
 
-        const [{ data: userProfile, error: userProfileError }, { data: profile, error: profileError }] = await Promise.all([
+        const [
+          { data: userProfile, error: userProfileError },
+          { data: profile, error: profileError },
+        ] = await Promise.all([
           supabase
             .from("users")
             .select("role")
@@ -81,14 +84,23 @@ export default function LoginScreen() {
         ]);
         if (!active) return;
 
-        const accountRole = userProfile?.role ?? profile?.role ?? session.user.user_metadata?.role;
+        const accountRole =
+          userProfile?.role ??
+          profile?.role ??
+          session.user.user_metadata?.role;
         if (!accountRole && (userProfileError || profileError)) {
           throw userProfileError ?? profileError;
         }
 
         if (accountRole === "penghuni") router.replace("/home");
-        else if (accountRole === "pemilik" && isAllowedOwnerEmail(session.user.email)) router.replace("/owner-home");
-        else await supabase.auth.signOut();
+        else if (
+          accountRole === "pemilik" &&
+          isAllowedOwnerEmail(session.user.email)
+        ) {
+          router.replace("/owner-home");
+        } else {
+          await supabase.auth.signOut();
+        }
       } catch (error) {
         console.error("Gagal memulihkan sesi login:", error);
       } finally {
@@ -96,21 +108,62 @@ export default function LoginScreen() {
       }
     };
     restoreSession();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleLogin = async () => {
+  const currentIdentifier =
+    role === "penghuni" ? penghuniIdentifier : pemilikIdentifier;
+  const currentPassword =
+    role === "penghuni" ? penghuniPassword : pemilikPassword;
+  const showPassword =
+    role === "penghuni" ? showPenghuniPassword : showPemilikPassword;
+
+  const handleIdentifierChange = (value: string) => {
+    if (role === "penghuni") setPenghuniIdentifier(value);
+    else setPemilikIdentifier(value);
+  };
+
+  const handlePasswordChange = (value: string) => {
+    if (role === "penghuni") setPenghuniPassword(value);
+    else setPemilikPassword(value);
+  };
+
+  const handleTogglePasswordVisibility = () => {
+    if (role === "penghuni") setShowPenghuniPassword((prev) => !prev);
+    else setShowPemilikPassword((prev) => !prev);
+  };
+
+  const handleRoleSwitch = (nextRole: Role) => {
+    setRole(nextRole);
     setLoginError(null);
-    setResendNotice(null);
+    setFeedbackNotice(null);
     setCanResendConfirmation(false);
+  };
+
+  const handleLogin = async () => {
+    if (isSubmitting) return;
+    setLoginError(null);
+    setFeedbackNotice(null);
+    setCanResendConfirmation(false);
+
+    if (!currentIdentifier.trim() || !currentPassword) {
+      setLoginError(
+        role === "penghuni"
+          ? "Masukkan nomor telepon atau alamat surel dan kata sandi terlebih dahulu."
+          : "Masukkan nomor telepon atau alamat surel dan kata sandi terlebih dahulu.",
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
-      const payload = {
-        identifier: role === "penghuni" ? penghuniIdentifier : pemilikIdentifier,
-        password: role === "penghuni" ? penghuniPassword : pemilikPassword,
+      await loginApi({
+        identifier: currentIdentifier,
+        password: currentPassword,
         role,
-      };
-      await loginApi(payload);
-      // Navigate after successful login
+      });
       if (role === "penghuni") {
         router.replace("/home");
       } else {
@@ -118,487 +171,452 @@ export default function LoginScreen() {
       }
     } catch (e) {
       const authError = e as { message?: string; code?: string };
-      const message = authError?.message ?? "Silakan periksa email/nomor telepon dan kata sandi Anda.";
-      const isEmailUnconfirmed = authError?.code === "email_not_confirmed" || message.toLowerCase().includes("email not confirmed");
+      const message =
+        authError?.message ??
+        "Silakan periksa alamat surel/nomor telepon dan kata sandi Anda.";
+      const isEmailUnconfirmed =
+        authError?.code === "email_not_confirmed" ||
+        message.toLowerCase().includes("email not confirmed");
       setLoginError(
         isEmailUnconfirmed
-          ? "Email belum dikonfirmasi. Buka email konfirmasi dari Supabase sebelum masuk."
+          ? "Alamat surel belum dikonfirmasi. Buka surel konfirmasi dari Supabase sebelum masuk."
           : message,
       );
       setCanResendConfirmation(isEmailUnconfirmed);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleResendConfirmation = async () => {
-    const email = role === "penghuni" ? penghuniIdentifier.trim() : pemilikIdentifier.trim();
+    const email = currentIdentifier.trim();
     if (!email.includes("@")) {
-      setLoginError("Masukkan alamat email yang digunakan saat mendaftar.");
+      setLoginError("Masukkan alamat surel yang digunakan saat mendaftar.");
       return;
     }
 
     setIsResendingConfirmation(true);
-    setResendNotice(null);
+    setFeedbackNotice(null);
     try {
       await resendSignupConfirmation(email);
-      setResendNotice("Email konfirmasi dikirim ulang. Periksa kotak masuk dan folder spam.");
+      setFeedbackNotice(
+        "Surel konfirmasi dikirim ulang. Periksa kotak masuk dan folder sampah.",
+      );
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : "Gagal mengirim ulang email konfirmasi.");
+      setLoginError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengirim ulang surel konfirmasi.",
+      );
     } finally {
       setIsResendingConfirmation(false);
     }
   };
 
-  const confirmationFeedback = (loginError || resendNotice) ? (
-    <View style={styles.authFeedback}>
-      {loginError && <Text style={styles.authErrorText}>{loginError}</Text>}
-      {canResendConfirmation && (
-        <TouchableOpacity onPress={handleResendConfirmation} disabled={isResendingConfirmation}>
-          <Text style={styles.resendLinkText}>
-            {isResendingConfirmation ? "Mengirim email..." : "Kirim ulang email konfirmasi"}
-          </Text>
-        </TouchableOpacity>
-      )}
-      {resendNotice && <Text style={styles.authSuccessText}>{resendNotice}</Text>}
-    </View>
-  ) : null;
+  const handleForgotPassword = async () => {
+    if (isSendingReset) return;
+    setLoginError(null);
+    setFeedbackNotice(null);
+    setCanResendConfirmation(false);
+
+    const email = currentIdentifier.trim().toLowerCase();
+    if (!email.includes("@")) {
+      setLoginError(
+        "Masukkan alamat surel terdaftar terlebih dahulu untuk mengirim tautan pengaturan ulang kata sandi.",
+      );
+      return;
+    }
+
+    setIsSendingReset(true);
+    try {
+      const { error } = await getSupabase().auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      setFeedbackNotice(
+        `Tautan pengaturan ulang kata sandi telah dikirim ke ${email}. Periksa kotak masuk atau folder sampah Anda.`,
+      );
+    } catch (error) {
+      setLoginError(
+        error instanceof Error
+          ? error.message
+          : "Gagal mengirim surel pengaturan ulang kata sandi.",
+      );
+    } finally {
+      setIsSendingReset(false);
+    }
+  };
 
   if (isCheckingSession) {
     return (
-      <SafeAreaView style={[styles.safeArea, { alignItems: "center", justifyContent: "center" }]}>
-        <ActivityIndicator size="large" color="#2563EB" />
+      <SafeAreaView style={styles.loadingContainer}>
+        <StatusBar barStyle="dark-content" backgroundColor="#F6F6F6" />
+        <ActivityIndicator size="large" color="#0A0A0A" />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={styles.root}>
+      <StatusBar
+        barStyle="light-content"
+        backgroundColor="#1D4ED8"
+        translucent={Platform.OS === "android"}
+      />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1 }}
+        style={styles.flexOne}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          bounces={false}
+          overScrollMode="never"
         >
-          {params.registered === "1" && (
-            <Text style={{ color: "#1D4ED8", backgroundColor: "#EFF6FF", padding: 12, borderRadius: 10, marginBottom: 12 }}>
-              Pendaftaran berhasil. Verifikasi email Anda terlebih dahulu, lalu masuk dengan akun baru.
-            </Text>
-          )}
-          {/* Top Bar */}
-          <View style={styles.topBar}>
-            <TouchableOpacity style={styles.circleBtn} activeOpacity={0.7} onPress={() => router.replace("/")}>
-              <ArrowLeft size={20} color="#0F172A" />
-            </TouchableOpacity>
-            <View style={styles.loginBadgeRow}>
-              <Text style={styles.loginBadgeText}>Login</Text>
-              <View style={styles.userAvatarCircle}>
-                <User size={13} color="#FFFFFF" />
+          {/* Blue Header with Greeting & Side Logo */}
+          <View
+            style={[
+              styles.headerBanner,
+              { height: Math.max(windowHeight * 0.43, 280) },
+              { paddingTop: Math.max(insets.top, 16) + 20 },
+            ]}
+          >
+            <View style={styles.headerRow}>
+              <View style={styles.headerTextCol}>
+                <Text style={styles.greetingTitle}>Halo,</Text>
+                <Text style={styles.greetingTitle}>Masuk!</Text>
+                <Text style={styles.headerSubtitle}>
+                  Cari dan kelola hunian kos impianmu dengan mudah
+                </Text>
+              </View>
+
+              <View style={styles.headerLogoContainer}>
+                <View style={styles.logoCircle}>
+                  <Image
+                    testID="brand-logo"
+                    accessibilityLabel="Logo KosSobat"
+                    source={APP_LOGO}
+                    style={styles.headerBrandLogo}
+                    resizeMode="cover"
+                  />
+                </View>
               </View>
             </View>
           </View>
 
-          {/* Logo Utama */}
-          <View style={styles.topLogoContainer}>
-            <Image
-              source={APP_LOGO}
-              style={styles.mainBrandLogo}
-              resizeMode="contain"
-            />
-          </View>
-
-          {/* Judul & Subtitle */}
-          {role === "penghuni" ? (
-            <View style={styles.heroCenter}>
-              <View style={styles.portalPill}>
-                <MapPin size={12} color="#2563EB" />
-                <Text style={styles.portalPillText}>PORTAL PENGHUNI</Text>
+          {/* Form Body */}
+          <View
+            style={[
+              styles.formBody,
+              { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+            ]}
+          >
+            {params.registered === "1" && (
+              <View style={styles.registeredBanner}>
+                <Text style={styles.registeredBannerText}>
+                  Pendaftaran berhasil. Verifikasi alamat surel Anda terlebih dahulu,
+                  lalu masuk dengan akun baru.
+                </Text>
               </View>
-              <Text style={styles.mainTitle}>Masuk ke Akun Penghuni</Text>
-              <Text style={styles.subTitle}>
-                Akses kamar digital, tagihan sewa, dan forum warga KosSobat
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.heroCenter}>
-              <View style={styles.badgeRowCenter}>
-                <View style={styles.adminSuitePill}>
-                  <ShieldCheck size={13} color="#2563EB" />
-                  <Text style={styles.adminSuiteText}>Admin Suite</Text>
-                </View>
-                <View style={styles.operasionalPill}>
-                  <View style={styles.greenDot} />
-                  <Text style={styles.operasionalText}>Pusat Operasional</Text>
-                </View>
-              </View>
-              <Text style={styles.mainTitle}>Masuk Portal Pengelola</Text>
-              <Text style={styles.subTitle}>
-                Kelola okupansi unit, pantau kas masuk, verifikasi aduan, dan
-                kendalikan smart lock kamar secara terpadu.
-              </Text>
-            </View>
-          )}
+            )}
 
-          {/* Switcher Tab Peran */}
-          <View style={styles.roleSwitcherContainer}>
-            <TouchableOpacity
-              style={[
-                styles.roleTab,
-                role === "penghuni" && styles.roleTabActive,
-              ]}
-              onPress={() => setRole("penghuni")}
-              activeOpacity={0.8}
-            >
-              <User
-                size={16}
-                color={role === "penghuni" ? "#FFFFFF" : "#475569"}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  role === "penghuni" && styles.roleTabTextActive,
-                ]}
-              >
-                Penghuni
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.roleTab,
-                role === "pemilik" && styles.roleTabActive,
-              ]}
-              onPress={() => setRole("pemilik")}
-              activeOpacity={0.8}
-            >
-              <Building2
-                size={16}
-                color={role === "pemilik" ? "#FFFFFF" : "#475569"}
-              />
-              <Text
-                style={[
-                  styles.roleTabText,
-                  role === "pemilik" && styles.roleTabTextActive,
-                ]}
-              >
-                Pemilik Kos
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* ==================== FORM PENGHUNI ==================== */}
-          {role === "penghuni" && (
-            <View style={styles.contentSection}>
-              {/* Input WhatsApp / Email */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Nomor WhatsApp atau Email</Text>
-                <View style={styles.inputWrap}>
-                  <Smartphone
-                    size={20}
-                    color="#94A3B8"
-                    style={styles.inputIcon}
-                  />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="Nomor telepon atau email"
-                    placeholderTextColor="#94A3B8"
-                    value={penghuniIdentifier}
-                    onChangeText={setPenghuniIdentifier}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                  />
-                </View>
-              </View>
-
-              {/* Input PIN */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Kata Sandi</Text>
-                <View style={styles.inputWrap}>
-                  <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="Masukkan kata sandi"
-                    placeholderTextColor="#94A3B8"
-                    value={penghuniPassword}
-                    onChangeText={setPenghuniPassword}
-                    secureTextEntry={!showPenghuniPassword}
-                  />
-                  <TouchableOpacity
-                    onPress={() =>
-                      setShowPenghuniPassword(!showPenghuniPassword)
-                    }
-                    style={styles.eyeIconBtn}
-                  >
-                    {showPenghuniPassword ? (
-                      <Eye size={20} color="#94A3B8" />
-                    ) : (
-                      <EyeOff size={20} color="#94A3B8" />
-                    )}
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {confirmationFeedback}
-
-              {/* Tombol Login */}
+            {/* Role Switcher (Penghuni / Pemilik Kos) */}
+            <View style={styles.roleSwitcherContainer}>
               <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={handleLogin}
+                testID="role-tab-penghuni"
+                style={[
+                  styles.roleTab,
+                  role === "penghuni" && styles.roleTabActive,
+                ]}
+                onPress={() => handleRoleSwitch("penghuni")}
                 activeOpacity={0.85}
               >
-                <Text style={styles.primaryBtnText}>Masuk Sekarang ➔</Text>
+                <User
+                  size={16}
+                  color={role === "penghuni" ? "#FFFFFF" : "#475569"}
+                />
+                <Text
+                  style={[
+                    styles.roleTabText,
+                    role === "penghuni" && styles.roleTabTextActive,
+                  ]}
+                >
+                  Penghuni
+                </Text>
               </TouchableOpacity>
 
-              {/* Footer Register */}
-              <View style={styles.footerWrap}>
-                <Text style={styles.footerNote}>
-                  Belum punya akun penghuni?{" "}
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/register",
-                      params: { role: "penghuni" },
-                    })
-                  }
+              <TouchableOpacity
+                testID="role-tab-pemilik"
+                style={[
+                  styles.roleTab,
+                  role === "pemilik" && styles.roleTabActive,
+                ]}
+                onPress={() => handleRoleSwitch("pemilik")}
+                activeOpacity={0.85}
+              >
+                <Building2
+                  size={16}
+                  color={role === "pemilik" ? "#FFFFFF" : "#475569"}
+                />
+                <Text
+                  style={[
+                    styles.roleTabText,
+                    role === "pemilik" && styles.roleTabTextActive,
+                  ]}
                 >
-                  <Text style={styles.footerLink}>Daftar Penghuni Baru</Text>
+                  Pemilik Kos
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Email / Phone Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>
+                {role === "penghuni"
+                  ? "Nomor Telepon atau Alamat Surel"
+                  : "Nomor Telepon atau Alamat Surel"}
+              </Text>
+              <View style={styles.inputCard}>
+                <TextInput
+                  style={styles.textInput}
+                  underlineColorAndroid="transparent"
+                  placeholder={
+                    role === "penghuni"
+                      ? "nomor telepon atau alamat surel"
+                      : "nomor telepon atau alamat surel"
+                  }
+                  placeholderTextColor="#B0B5BD"
+                  value={currentIdentifier}
+                  onChangeText={handleIdentifierChange}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+
+            {/* Password Input */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Kata Sandi</Text>
+              <View style={styles.inputCard}>
+                <TextInput
+                  style={styles.textInput}
+                  underlineColorAndroid="transparent"
+                  placeholder="••••••••"
+                  placeholderTextColor="#B0B5BD"
+                  value={currentPassword}
+                  onChangeText={handlePasswordChange}
+                  secureTextEntry={!showPassword}
+                />
+                <TouchableOpacity
+                  accessibilityLabel={
+                    showPassword
+                      ? "Sembunyikan kata sandi"
+                      : "Tampilkan kata sandi"
+                  }
+                  onPress={handleTogglePasswordVisibility}
+                  style={styles.eyeIconBtn}
+                  activeOpacity={0.7}
+                >
+                  {showPassword ? (
+                    <Eye size={19} color="#8E95A2" />
+                  ) : (
+                    <EyeOff size={19} color="#8E95A2" />
+                  )}
                 </TouchableOpacity>
               </View>
-
             </View>
-          )}
 
-          {/* ==================== FORM PEMILIK ==================== */}
-          {role === "pemilik" && (
-            <View style={styles.contentSection}>
-              {/* Input Email Pemilik */}
-              <View style={styles.inputGroup}>
-                <View style={styles.labelWithTag}>
-                  <Text style={styles.inputLabel}>
-                    Email Pemilik / ID Pengelola
-                  </Text>
-                  <Text style={styles.b2bTag}>Terdaftar B2B</Text>
-                </View>
-                <View style={styles.inputWrap}>
-                  <Mail size={20} color="#94A3B8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="Email pemilik"
-                    placeholderTextColor="#94A3B8"
-                    value={pemilikIdentifier}
-                    onChangeText={setPemilikIdentifier}
-                    autoCapitalize="none"
-                  />
-                </View>
-              </View>
+            {/* Forgot Password */}
+            <TouchableOpacity
+              style={styles.forgotPasswordBtn}
+              onPress={handleForgotPassword}
+              disabled={isSendingReset}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.forgotPasswordText}>
+                {isSendingReset ? "Mengirim tautan..." : "Lupa kata sandi?"}
+              </Text>
+            </TouchableOpacity>
 
-              {/* Input Kata Sandi Pemilik */}
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Kata Sandi Akun Pemilik</Text>
-                <View style={styles.inputWrap}>
-                  <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="Masukkan sandi pemilik"
-                    placeholderTextColor="#94A3B8"
-                    value={pemilikPassword}
-                    onChangeText={setPemilikPassword}
-                    secureTextEntry={!showPemilikPassword}
-                  />
+            {/* Auth Feedback */}
+            {(loginError || feedbackNotice) && (
+              <View
+                style={[
+                  styles.authFeedback,
+                  feedbackNotice && !loginError && styles.authFeedbackSuccess,
+                ]}
+              >
+                {loginError && (
+                  <Text style={styles.authErrorText}>{loginError}</Text>
+                )}
+                {canResendConfirmation && (
                   <TouchableOpacity
-                    onPress={() => setShowPemilikPassword(!showPemilikPassword)}
-                    style={styles.eyeIconBtn}
+                    onPress={handleResendConfirmation}
+                    disabled={isResendingConfirmation}
                   >
-                    {showPemilikPassword ? (
-                      <Eye size={20} color="#94A3B8" />
-                    ) : (
-                      <EyeOff size={20} color="#94A3B8" />
-                    )}
+                    <Text style={styles.resendLinkText}>
+                      {isResendingConfirmation
+                        ? "Mengirim surel..."
+                        : "Kirim ulang surel konfirmasi"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {feedbackNotice && (
+                  <Text style={styles.authSuccessText}>{feedbackNotice}</Text>
+                )}
+              </View>
+            )}
+
+            {/* Primary Blue Pill Login Button */}
+            <TouchableOpacity
+              testID="login-submit-button"
+              style={[
+                styles.loginBtn,
+                isSubmitting && styles.loginBtnDisabled,
+              ]}
+              onPress={handleLogin}
+              disabled={isSubmitting}
+              activeOpacity={0.85}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.loginBtnText}>Masuk</Text>
+              )}
+            </TouchableOpacity>
+
+            {/* Footer */}
+            <View style={styles.footerContainer}>
+              {role === "penghuni" ? (
+                <View style={styles.footerRow}>
+                  <Text style={styles.footerMutedText}>Belum punya akun? </Text>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/register",
+                        params: { role: "penghuni" },
+                      })
+                    }
+                  >
+                    <Text style={styles.footerActionText}>Daftar</Text>
                   </TouchableOpacity>
                 </View>
-              </View>
-
-              {confirmationFeedback}
-
-              {/* Tombol Login Pemilik */}
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={handleLogin}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.primaryBtnText}>
-                  Masuk ke Dashboard Pemilik ➔
+              ) : (
+                <Text style={styles.ownerFooterNote}>
+                  Akses khusus akun pemilik kos terdaftar
                 </Text>
-              </TouchableOpacity>
-
-              {/* 2FA Card */}
-              <View style={styles.twoFactorCard}>
-                <View style={styles.shieldRoundBox}>
-                  <ShieldCheck size={22} color="#2563EB" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.twoFactorTitle}>
-                    Proteksi Keamanan Ganda (2FA)
-                  </Text>
-                  <Text style={styles.twoFactorDesc}>
-                    Verifikasi PIN 6–digit & token otomatis dikirimkan ke
-                    WhatsApp resmi pengelola untuk tiap sesi perangkat baru.
-                  </Text>
-                </View>
-              </View>
-
-              {/* Footer Akun Tunggal Pemilik */}
-              <View style={styles.footerClusterSection}>
-                <Text style={styles.footerNote}>
-                  Akses khusus 1 akun pemilik kos yang sudah ditentukan.
-                </Text>
-                <Text style={styles.enterpriseProtectionText}>
-                  KosSobat Enterprise Protection • SLA 99.9% Uptime
-                </Text>
-              </View>
+              )}
             </View>
-          )}
-
-          <View style={{ height: 30 }} />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F8FAFC" },
-  scrollContent: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
-
-  topBar: {
-    flexDirection: "row",
+  root: {
+    flex: 1,
+    backgroundColor: "#F6F6F6",
+  },
+  flexOne: {
+    flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: "#F6F6F6",
     alignItems: "center",
+    justifyContent: "center",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    backgroundColor: "#1D4ED8",
+  },
+
+  headerBanner: {
+    width: "100%",
+    backgroundColor: "#1D4ED8",
+    paddingHorizontal: 26,
+    overflow: "hidden",
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
     justifyContent: "space-between",
-    paddingVertical: 10,
-    minHeight: 46,
-  },
-  circleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 1,
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 2,
-  },
-  loginBadgeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#EFF6FF",
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-  },
-  loginBadgeText: { fontSize: 13, fontWeight: "600", color: "#1E40AF" },
-  userAvatarCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: "#1E40AF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  topLogoContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 6,
-    marginBottom: 8,
-  },
-  mainBrandLogo: { width: 230, height: 125 },
-
-  heroCenter: { alignItems: "center", marginBottom: 12 },
-  portalPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#DBEAFE",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 4,
-    marginBottom: 8,
-  },
-  portalPillText: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#1E40AF",
-    letterSpacing: 0.5,
-  },
-  mainTitle: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0F172A",
-    textAlign: "center",
-    marginBottom: 6,
-  },
-  subTitle: {
-    fontSize: 13,
-    color: "#64748B",
-    textAlign: "center",
-    lineHeight: 19,
-    paddingHorizontal: 15,
-  },
-
-  badgeRowCenter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
     gap: 8,
-    marginBottom: 8,
   },
-  adminSuitePill: {
-    flexDirection: "row",
+  headerTextCol: {
+    flex: 1,
+  },
+  greetingTitle: {
+    fontSize: 26,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    lineHeight: 34,
+    letterSpacing: 0.2,
+  },
+  headerSubtitle: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 18,
+    maxWidth: 240,
+  },
+  headerLogoContainer: {
+    width: "30%",
+    maxWidth: 160,
+    height: 136,
     alignItems: "center",
+    justifyContent: "center",
+  },
+  logoCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerBrandLogo: {
+    width: 64,
+    height: 64,
+  },
+
+  formBody: {
+    flex: 1,
+    backgroundColor: "#F6F6F6",
+    borderTopLeftRadius: 38,
+    borderTopRightRadius: 38,
+    marginTop: -18,
+    paddingHorizontal: 26,
+    paddingTop: 34,
+  },
+  registeredBanner: {
     backgroundColor: "#EFF6FF",
     borderWidth: 1,
     borderColor: "#BFDBFE",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 16,
-    gap: 4,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
   },
-  adminSuiteText: { fontSize: 11, fontWeight: "700", color: "#1D4ED8" },
-  operasionalPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#ECFDF5",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 16,
-    gap: 6,
+  registeredBannerText: {
+    color: "#1D4ED8",
+    fontSize: 13,
+    lineHeight: 18,
   },
-  greenDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#10B981",
+
+  loginHeading: {
+    fontSize: 30,
+    fontWeight: "500",
+    color: "#18181B",
+    marginBottom: 18,
   },
-  operasionalText: { fontSize: 11, fontWeight: "700", color: "#047857" },
 
   roleSwitcherContainer: {
     flexDirection: "row",
-    backgroundColor: "#F1F5F9",
-    borderRadius: 14,
+    backgroundColor: "#EEF2F6",
+    borderRadius: 16,
     padding: 4,
     marginBottom: 20,
   },
@@ -607,228 +625,150 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 11,
+    paddingVertical: 11,
+    borderRadius: 12,
     gap: 6,
   },
   roleTabActive: {
     backgroundColor: "#2563EB",
     elevation: 3,
     shadowColor: "#2563EB",
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.28,
     shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
+    shadowRadius: 5,
   },
-  roleTabText: { fontSize: 14, fontWeight: "600", color: "#475569" },
-  roleTabTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  roleTabText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  roleTabTextActive: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+  },
 
-  contentSection: { gap: 14 },
-
-  autofillCard: {
+  inputGroup: {
+    marginBottom: 16,
+  },
+  inputLabel: {
+    fontSize: 13.5,
+    fontWeight: "600",
+    color: "#1F2937",
+    marginBottom: 8,
+  },
+  inputCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#BFDBFE",
+    backgroundColor: "#FFFFFF",
     borderRadius: 14,
-    padding: 14,
-    gap: 12,
+    paddingHorizontal: 16,
+    height: 54,
+    borderWidth: 1,
+    borderColor: "#EFEFEF",
+    elevation: 1,
+    shadowColor: "#000000",
+    shadowOpacity: 0.03,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 6,
   },
-  autofillIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: "#DBEAFE",
-    alignItems: "center",
-    justifyContent: "center",
+  textInput: {
+    flex: 1,
+    fontSize: 15,
+    color: "#111827",
+    paddingVertical: 0,
   },
-  autofillTextBox: { flex: 1 },
-  autofillLabel: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#2563EB",
-    letterSpacing: 0.5,
+  eyeIconBtn: {
+    padding: 6,
+    marginRight: -4,
   },
-  autofillDesc: {
+
+  forgotPasswordBtn: {
+    alignSelf: "flex-end",
+    marginTop: -2,
+    marginBottom: 34,
+    paddingVertical: 4,
+  },
+  forgotPasswordText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F172A",
-    marginTop: 2,
-  },
-  autofillTitleBold: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0F172A",
-    marginTop: 2,
-  },
-  autofillSub: { fontSize: 11, color: "#64748B", marginTop: 1 },
-
-  inputGroup: { gap: 6 },
-  inputLabel: { fontSize: 13, fontWeight: "600", color: "#374151" },
-  labelWithTag: { flexDirection: "row", alignItems: "center", gap: 8 },
-  b2bTag: {
-    fontSize: 10,
-    fontWeight: "700",
     color: "#1D4ED8",
-    backgroundColor: "#DBEAFE",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 8,
   },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 50,
-    gap: 10,
-  },
-  inputIcon: {},
-  textInput: { flex: 1, fontSize: 15, color: "#0F172A" },
-  eyeIconBtn: { padding: 4 },
 
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  checkboxRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  checkboxBox: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxBoxActive: { backgroundColor: "#2563EB", borderColor: "#2563EB" },
-  checkboxLabel: { fontSize: 13, color: "#475569" },
-  linkText: { fontSize: 13, color: "#2563EB", fontWeight: "600" },
   authFeedback: {
     gap: 8,
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: "#FEF2F2",
     borderWidth: 1,
     borderColor: "#FECACA",
+    marginBottom: 16,
   },
-  authErrorText: { color: "#B91C1C", fontSize: 13, lineHeight: 19 },
-  authSuccessText: { color: "#166534", fontSize: 13, lineHeight: 19 },
-  resendLinkText: { color: "#1D4ED8", fontSize: 13, fontWeight: "700" },
-
-  primaryBtn: {
-    backgroundColor: "#2563EB",
-    borderRadius: 14,
-    paddingVertical: 15,
-    alignItems: "center",
-    elevation: 4,
-    shadowColor: "#2563EB",
-    shadowOpacity: 0.35,
-    shadowOffset: { width: 0, height: 3 },
-    shadowRadius: 6,
+  authFeedbackSuccess: {
+    backgroundColor: "#F0FDF4",
+    borderColor: "#BBF7D0",
   },
-  primaryBtnText: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: 0.3,
+  authErrorText: {
+    color: "#B91C1C",
+    fontSize: 13,
+    lineHeight: 19,
   },
-
-  dividerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: "#E2E8F0" },
-  dividerText: { fontSize: 11, color: "#94A3B8", textAlign: "center" },
-
-  socialRow: { flexDirection: "row", gap: 10 },
-  socialBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    borderRadius: 12,
-    paddingVertical: 12,
-    gap: 8,
+  authSuccessText: {
+    color: "#166534",
+    fontSize: 13,
+    lineHeight: 19,
   },
-  socialBtnText: { fontSize: 13, fontWeight: "600", color: "#0F172A" },
-
-  footerWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    flexWrap: "wrap",
-  },
-  footerNote: { fontSize: 13, color: "#64748B" },
-  footerLink: { fontSize: 13, fontWeight: "700", color: "#2563EB" },
-
-  securityCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F0F9FF",
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: "#BAE6FD",
-  },
-  securityIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#DBEAFE",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  securityText: { flex: 1, fontSize: 12, color: "#0369A1", lineHeight: 17 },
-
-  twoFactorCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    backgroundColor: "#EFF6FF",
-    borderRadius: 14,
-    padding: 14,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-  },
-  shieldRoundBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: "#DBEAFE",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  twoFactorTitle: {
+  resendLinkText: {
+    color: "#1D4ED8",
     fontSize: 13,
     fontWeight: "700",
-    color: "#1E40AF",
-    marginBottom: 4,
   },
-  twoFactorDesc: { fontSize: 12, color: "#3B82F6", lineHeight: 17 },
 
-  footerClusterSection: { alignItems: "center", gap: 10 },
-  registerPropBtn: {
+  loginBtn: {
+    backgroundColor: "#2563EB",
+    borderRadius: 999,
+    height: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 3,
+    shadowColor: "#2563EB",
+    shadowOpacity: 0.28,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
+  },
+  loginBtnDisabled: {
+    opacity: 0.75,
+  },
+  loginBtnText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    letterSpacing: 0.2,
+  },
+
+  footerContainer: {
+    flex: 1,
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingTop: 32,
+    paddingBottom: 8,
+  },
+  footerRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#BFDBFE",
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    gap: 8,
+    justifyContent: "center",
   },
-  registerPropText: { fontSize: 14, fontWeight: "700", color: "#1D4ED8" },
-  enterpriseProtectionText: {
-    fontSize: 11,
-    color: "#94A3B8",
+  footerMutedText: {
+    fontSize: 13.5,
+    color: "#8E95A2",
+  },
+  footerActionText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#2563EB",
+  },
+  ownerFooterNote: {
+    fontSize: 12.5,
+    color: "#8E95A2",
     textAlign: "center",
   },
 });

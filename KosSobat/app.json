@@ -49,14 +49,14 @@
                                  [
                                      "expo-image-picker",
                                      {
-                                         "photosPermission":  "KosSobat memerlukan akses foto untuk melampirkan dokumentasi kerusakan.",
+                                         "photosPermission":  "KosSobat memerlukan akses galeri untuk memilih foto profil atau dokumentasi kerusakan.",
                                          "microphonePermission":  false
                                      }
                                  ],
                                  [
                                      "expo-camera",
                                      {
-                                         "cameraPermission":  "KosSobat memerlukan akses kamera untuk memotret kerusakan.",
+                                         "cameraPermission":  "KosSobat memerlukan akses kamera untuk mengambil foto profil atau memotret kerusakan.",
                                          "microphonePermission":  false,
                                          "recordAudioAndroid":  false
                                      }

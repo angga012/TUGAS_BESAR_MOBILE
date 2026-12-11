@@ -3,6 +3,7 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "dependencies": {
+    "@expo-google-fonts/poppins": "^0.4.1",
     "@expo/ui": "~57.0.26",
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -60,6 +61,10 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "setupFiles": [
+      "@react-native-async-storage/async-storage/jest/async-storage-mock",
+      "<rootDir>/__tests__/jest.setup.js"
+    ],
     "testMatch": [
       "<rootDir>/__tests__/**/*.test.ts",
       "<rootDir>/__tests__/**/*.test.tsx"

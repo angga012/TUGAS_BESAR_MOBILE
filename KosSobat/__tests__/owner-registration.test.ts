@@ -68,6 +68,8 @@ describe('single owner auth and resident registration API', () => {
       options: { data: expect.objectContaining({
         role: 'penghuni',
         origin_address: 'Jl. Mawar 10, Kota Malang',
+        property_address: null,
+        kos_address: null,
         boarding_house_name: 'Kos Melati',
         room: '4',
         floor: '2',

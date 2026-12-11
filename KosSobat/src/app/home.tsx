@@ -6,7 +6,6 @@ import {
   Calendar,
   ChevronRight,
   CreditCard,
-  DoorOpen,
   Edit2,
   Home,
   Info,
@@ -21,18 +20,22 @@ import {
 } from 'lucide-react-native';
 import {
   ActivityIndicator,
+  Image,
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKostDashboard } from '../hooks/useKostDashboard';
+import { formatLocalizedDate, useLanguage } from '../services/localization';
+
+const APP_LOGO = require('../Prototype/logo.png');
 
 export default function BerandaPenghuniScreen() {
+  const { language } = useLanguage();
   const { data, isLoading, isRefreshing, error, refetch, onRefresh, isOffline, offlineSavedAt } = useKostDashboard();
 
   const formatRupiah = (value?: number) => {
@@ -47,7 +50,7 @@ export default function BerandaPenghuniScreen() {
       <View style={styles.headerBar}>
         <View style={styles.headerLeft}>
           <View style={styles.miniLogoBox}>
-            <Text style={styles.miniLogoText}>K</Text>
+            <Image source={APP_LOGO} style={styles.miniLogoImage} resizeMode="cover" accessibilityLabel="Logo KosSobat" />
           </View>
           <View>
             <Text style={styles.headerSub}>{data?.penghuni.namaKos || 'Kos belum terhubung'}</Text>
@@ -71,7 +74,7 @@ export default function BerandaPenghuniScreen() {
             tintColor="#2563EB"
           />
         }>
-        {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Mode offline - menampilkan data terakhir tersimpan{offlineSavedAt ? ` (${new Date(offlineSavedAt).toLocaleString('id-ID')})` : ''}</Text></View> : null}
+        {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Tanpa koneksi internet — menampilkan data terakhir tersimpan{offlineSavedAt ? ` (${formatLocalizedDate(offlineSavedAt, language, { dateStyle: 'medium', timeStyle: 'short' })})` : ''}</Text></View> : null}
         {isLoading && !data ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#2563EB" />
@@ -103,12 +106,6 @@ export default function BerandaPenghuniScreen() {
               <Text style={styles.greetingTitle}>
                 Selamat datang{data?.penghuni.nama ? `, ${data.penghuni.nama}` : ''}!
               </Text>
-              <View style={styles.roomPill}>
-                <DoorOpen size={14} color="#BFDBFE" />
-                <Text style={styles.roomText}>
-                  {data?.penghuni.kamar ? `Penghuni Kamar ${data.penghuni.kamar}` : 'Data kamar belum tersedia'}
-                </Text>
-              </View>
             </View>
 
             {/* 2. Card Tagihan Kos (Keuangan) */}
@@ -148,11 +145,10 @@ export default function BerandaPenghuniScreen() {
               </View>
             </View>
 
-            {/* 3. Section Menu Cepat (Grid 2x2) */}
+            {/* 3. Menu (Grid 2x2) */}
             <View style={styles.sectionWrap}>
               <View style={styles.sectionHeaderBetween}>
-                <Text style={styles.sectionTitle}>Menu Cepat</Text>
-                <Text style={styles.sectionCaption}>Layanan Utama</Text>
+                <Text style={styles.sectionTitle}>Menu</Text>
               </View>
 
               <View style={styles.quickGrid}>
@@ -323,7 +319,7 @@ export default function BerandaPenghuniScreen() {
         {/* Tab Beranda */}
         <TouchableOpacity style={styles.navItem} activeOpacity={0.8}>
           <Home size={21} color="#2563EB" />
-          <Text style={[styles.navLabel, styles.navLabelActive]}>Home</Text>
+          <Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
         </TouchableOpacity>
 
         {/* Tab Chat */}
@@ -334,7 +330,7 @@ export default function BerandaPenghuniScreen() {
           <View style={{ position: 'relative' }}>
             <MessageSquare size={21} color="#64748B" />
           </View>
-          <Text style={styles.navLabel}>Chat</Text>
+          <Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>
 
         {/* Tab Profil */}
@@ -371,17 +367,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   miniLogoBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: '#1E40AF',
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  miniLogoText: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '900',
+  miniLogoImage: {
+    width: 50,
+    height: 50,
+    borderRadius: 12,
   },
   headerSub: {
     fontSize: 10,
@@ -526,17 +522,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     marginBottom: 6,
   },
-  roomPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  roomText: {
-    fontSize: 13,
-    color: '#DBEAFE',
-    fontWeight: '600',
-  },
-
   // 2. Bill Card
   billCard: {
     backgroundColor: '#EEF4FF',
@@ -636,11 +621,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
-  },
-  sectionCaption: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '600',
   },
   seeAllLink: {
     fontSize: 12,

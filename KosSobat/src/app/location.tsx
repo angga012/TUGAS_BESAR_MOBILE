@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import { Accelerometer } from 'expo-sensors';
 import { ArrowLeft, LocateFixed, MapPin, MapPinned, Smartphone } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getCurrentLocation, type CurrentLocation } from '../services/location';
+import { formatLocalizedDate, useLanguage, useLocalizedAlert } from '../services/localization';
 
 type AccelerometerVector = { x: number; y: number; z: number };
 
@@ -29,6 +31,8 @@ export function isShakeDetected(
 }
 
 export default function LocationScreen() {
+  const { language } = useLanguage();
+  const showAlert = useLocalizedAlert();
   const [location, setLocation] = useState<CurrentLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [loadingLocation, setLoadingLocation] = useState(false);
@@ -115,7 +119,7 @@ export default function LocationScreen() {
         isShakeDetected(current, previous, Platform.OS === 'web')
       ) {
         lastDetectedAt = now;
-        setLastShake(new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        setLastShake(formatLocalizedDate(now, language, { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         void refreshLocation();
       }
       previous = current;
@@ -124,13 +128,13 @@ export default function LocationScreen() {
     return () => {
       subscription?.remove();
     };
-  }, [shakeEnabled, refreshLocation]);
+  }, [language, shakeEnabled, refreshLocation]);
 
   const openMap = async () => {
     if (!location) return;
     const url = `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
     try { await Linking.openURL(url); }
-    catch { Alert.alert('Peta tidak dapat dibuka', 'Coba lagi saat perangkat memiliki koneksi internet.'); }
+    catch { showAlert('Peta tidak dapat dibuka', 'Coba lagi saat perangkat memiliki koneksi internet.'); }
   };
 
   return <SafeAreaView style={styles.safe}>

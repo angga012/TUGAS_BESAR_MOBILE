@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowLeft, DoorOpen, GraduationCap, Home, MapPin, MessageSquare, RefreshCw, User, Users } from 'lucide-react-native';
+import { ArrowLeft, DoorOpen, GraduationCap, Home, MapPin, MessageSquare, RefreshCw, Search, User, Users, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -7,10 +7,9 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 
@@ -24,6 +23,7 @@ type Resident = {
 
 export default function ExploreRoomsScreen() {
   const [residents, setResidents] = useState<Resident[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +60,13 @@ export default function ExploreRoomsScreen() {
     void loadResidents();
   }, [loadResidents]);
 
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const filteredResidents = residents.filter((resident) => [
+    resident.full_name,
+    resident.room ?? '',
+    resident.origin_address ?? '',
+    resident.institution ?? '',
+  ].join(' ').toLocaleLowerCase().includes(normalizedSearch));
   const back = () => router.canGoBack() ? router.back() : router.replace('/home');
 
   return (
@@ -113,19 +120,6 @@ export default function ExploreRoomsScreen() {
             />
           }>
           {error ? <Text style={styles.refreshError}>{error}</Text> : null}
-          <View style={styles.summary}>
-            <View style={styles.summaryIcon}>
-              <Users size={20} color="#2563EB" />
-            </View>
-            <View style={styles.summaryCopy}>
-              <Text style={styles.summaryTitle}>Penghuni lain</Text>
-              <Text style={styles.summarySubtitle}>Akun penghuni yang terdaftar di aplikasi</Text>
-            </View>
-            <View style={styles.countBadge}>
-              <Text style={styles.countText}>{residents.length}</Text>
-            </View>
-          </View>
-
           {residents.length === 0 ? (
             <View style={styles.empty}>
               <View style={styles.emptyIcon}>
@@ -136,8 +130,34 @@ export default function ExploreRoomsScreen() {
             </View>
           ) : (
             <>
-              <Text style={styles.sectionTitle}>Daftar penghuni</Text>
-              {residents.map((resident) => (
+              <View style={styles.searchBox}>
+                <Search size={17} color="#64748B" />
+                <TextInput
+                  underlineColorAndroid="transparent"
+                  style={styles.searchInput}
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Cari nama, kamar, atau instansi..."
+                  placeholderTextColor="#94A3B8"
+                  accessibilityLabel="Cari penghuni"
+                  returnKeyType="search"
+                />
+                {searchQuery ? (
+                  <TouchableOpacity onPress={() => setSearchQuery('')} accessibilityRole="button" accessibilityLabel="Hapus pencarian">
+                    <X size={17} color="#64748B" />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <Text style={styles.sectionTitle}>Daftar penghuni ({filteredResidents.length})</Text>
+              {filteredResidents.length === 0 ? (
+                <View style={styles.empty}>
+                  <View style={styles.emptyIcon}>
+                    <Search size={25} color="#64748B" />
+                  </View>
+                  <Text style={styles.emptyTitle}>Penghuni tidak ditemukan</Text>
+                  <Text style={styles.muted}>Coba nama, kamar, atau kata kunci lain.</Text>
+                </View>
+              ) : filteredResidents.map((resident) => (
                 <View key={resident.id} style={styles.residentCard}>
                   <View style={styles.avatar}>
                     <Text style={styles.initial}>{resident.full_name.trim().charAt(0).toUpperCase()}</Text>
@@ -171,7 +191,7 @@ export default function ExploreRoomsScreen() {
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.push('/forum')}>
           <MessageSquare size={20} color="#64748B" />
-          <Text style={styles.navText}>Forum</Text>
+          <Text style={styles.navText}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.push('/profile')}>
           <User size={20} color="#64748B" />
@@ -190,13 +210,8 @@ const styles = StyleSheet.create({
   heading: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
   subtitle: { marginTop: 2, fontSize: 11, color: '#64748B' },
   content: { flexGrow: 1, padding: 16, gap: 12, paddingBottom: 28 },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: 11, padding: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 },
-  summaryIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#EFF6FF' },
-  summaryCopy: { flex: 1, gap: 3 },
-  summaryTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
-  summarySubtitle: { fontSize: 11, color: '#64748B' },
-  countBadge: { minWidth: 34, height: 34, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 17, backgroundColor: '#DBEAFE' },
-  countText: { color: '#1D4ED8', fontSize: 13, fontWeight: '800' },
+  searchBox: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12 },
+  searchInput: { flex: 1, minWidth: 0, color: '#0F172A', fontSize: 13, paddingVertical: 8 },
   sectionTitle: { marginTop: 4, color: '#0F172A', fontSize: 14, fontWeight: '800' },
   residentCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 15 },
   avatar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: '#DBEAFE' },

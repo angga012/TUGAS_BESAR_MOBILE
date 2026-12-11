@@ -13,7 +13,8 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { isAllowedOwnerEmail } from '../services/supabaseAuth';
@@ -23,6 +24,7 @@ import {
   type ReminderInvoice,
   type ReminderResident,
 } from '../services/paymentReminder';
+import { formatLocalizedDate, useLanguage } from '../services/localization';
 
 type OwnerNotice = {
   id: string;
@@ -45,6 +47,7 @@ type ResidentNotificationItem = {
 };
 
 export default function NotificationsScreen() {
+  const { language } = useLanguage();
   const [isOwner, setIsOwner] = useState(false);
   const [ownerNotices, setOwnerNotices] = useState<OwnerNotice[]>([]);
   const [residentItems, setResidentItems] = useState<ResidentNotificationItem[]>([]);
@@ -315,7 +318,7 @@ export default function NotificationsScreen() {
                           : 'PEMBAYARAN PENGHUNI'}
                     </Text>
                     <Text style={styles.date}>
-                      {new Date(notice.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                      {formatLocalizedDate(notice.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
                     </Text>
                   </View>
                   <ChevronRight size={18} color="#94A3B8" />
@@ -364,7 +367,7 @@ export default function NotificationsScreen() {
                             : 'PENGUMUMAN'}
                     </Text>
                     <Text style={styles.date}>
-                      {new Date(item.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                      {formatLocalizedDate(item.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
                     </Text>
                   </View>
                   {item.route ? <ChevronRight size={18} color="#94A3B8" /> : null}
