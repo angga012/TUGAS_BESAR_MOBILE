@@ -84,7 +84,6 @@ export default function OwnerProfileScreen() {
   const [isPhotoOptionsOpen, setIsPhotoOptionsOpen] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isLanguageModalVisible, setIsLanguageModalVisible] = useState(false);
-  const [infoModal, setInfoModal] = useState<{ title: string; content: string } | null>(null);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -369,20 +368,6 @@ export default function OwnerProfileScreen() {
     }
   };
 
-  const handlePasswordReset = async () => {
-    if (!email) {
-      showAlert('Alamat surel belum tersedia', 'Alamat surel akun tidak dapat ditemukan untuk mengirim tautan pengaturan ulang.');
-      return;
-    }
-    try {
-      const { error: resetError } = await getSupabase().auth.resetPasswordForEmail(email);
-      if (resetError) throw resetError;
-      showAlert('Surel terkirim', `Tautan pengaturan ulang kata sandi dikirim ke ${email}.`);
-    } catch (resetError) {
-      showAlert('Gagal mengirim surel', resetError instanceof Error ? resetError.message : 'Silakan coba lagi.');
-    }
-  };
-
   const handleLogout = async () => {
     try {
       await unregisterPushNotificationsAsync();
@@ -491,7 +476,7 @@ export default function OwnerProfileScreen() {
                 <ChevronRight size={20} color="#64748B" />
               </TouchableOpacity>
               <View style={styles.menuDivider} />
-              <TouchableOpacity style={styles.menuRow} onPress={() => void handlePasswordReset()} accessibilityRole="button">
+              <TouchableOpacity style={styles.menuRow} onPress={() => router.push('/change-password')} accessibilityRole="button">
                 <View style={styles.menuIconBox}><KeyRound size={19} color="#315E83" /></View>
                 <Text style={styles.menuTitle}>Ganti Kata Sandi</Text>
                 <ChevronRight size={20} color="#64748B" />
@@ -499,10 +484,7 @@ export default function OwnerProfileScreen() {
               <View style={styles.menuDivider} />
               <TouchableOpacity
                 style={styles.menuRow}
-                onPress={() => setInfoModal({
-                  title: 'Bantuan & Tanya Jawab',
-                  content: '1. Jam malam: gerbang dikunci pukul 22.00.\n2. Pembayaran sewa paling lambat tanggal 15 setiap bulan.\n3. Kendala fasilitas dapat dilaporkan melalui menu Laporan.',
-                })}
+                onPress={() => router.push('/help')}
                 accessibilityRole="button">
                 <View style={styles.menuIconBox}><HelpCircle size={19} color="#315E83" /></View>
                 <Text style={styles.menuTitle}>Bantuan &amp; Tanya Jawab</Text>
@@ -844,25 +826,6 @@ export default function OwnerProfileScreen() {
         </View>
       </Modal>
 
-      <Modal
-        visible={infoModal !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setInfoModal(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{infoModal?.title}</Text>
-            <Text style={styles.infoContent}>{infoModal?.content}</Text>
-            <TouchableOpacity
-              style={styles.saveButton}
-              onPress={() => setInfoModal(null)}
-              accessibilityRole="button">
-              <Text style={styles.saveButtonText}>Tutup</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
       <View style={styles.bottomNav}>
         <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-home')} accessibilityRole="button" accessibilityLabel="Beranda">
           <Home size={21} color="#64748B" /><Text style={styles.navLabel}>Beranda</Text>
@@ -1016,7 +979,6 @@ const styles = StyleSheet.create({
   photoCancelButton: { minHeight: 42, alignItems: 'flex-start', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 10, backgroundColor: '#F1F5F9' },
   optionText: { flex: 1, color: '#0F172A', fontSize: 14, fontWeight: '600' },
   languageOption: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#F8FAFC' },
-  infoContent: { color: '#475569', fontSize: 14, lineHeight: 22 },
   personalInfoSafe: { flex: 1, backgroundColor: '#F8FAFC' },
   personalInfoHeader: {
     minHeight: 68,
