@@ -30,6 +30,7 @@ import {
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKostDashboard } from '../hooks/useKostDashboard';
+import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { formatLocalizedDate, useLanguage } from '../services/localization';
 
 const APP_LOGO = require('../Prototype/logo.png');
@@ -37,6 +38,7 @@ const APP_LOGO = require('../Prototype/logo.png');
 export default function BerandaPenghuniScreen() {
   const { language } = useLanguage();
   const { data, isLoading, isRefreshing, error, refetch, onRefresh, isOffline, offlineSavedAt } = useKostDashboard();
+  const { hasUnread, unreadCount } = useNotificationFeed({ markSeenOnFocus: false });
 
   const formatRupiah = (value?: number) => {
     if (typeof value !== 'number') return 'Rp 0';
@@ -60,6 +62,11 @@ export default function BerandaPenghuniScreen() {
 
         <TouchableOpacity style={styles.notifBtn} activeOpacity={0.7} onPress={() => router.push('/notifications' as any)}>
           <Bell size={20} color="#0F172A" />
+          {hasUnread ? (
+            <View style={styles.notifBadge}>
+              <Text style={styles.notifBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -401,14 +408,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  notifBadgeDot: {
+  notifBadge: {
     position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#EF4444',
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#2563EB',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
   },
   scrollContent: {
     paddingHorizontal: 20,

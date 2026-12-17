@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
   findUnpaidResidentsForMonth,
@@ -33,6 +34,7 @@ export default function OwnerHomeScreen() {
   const [totalIncome, setTotalIncome] = useState(0);
   const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
   const [unpaidReminders, setUnpaidReminders] = useState<UnpaidResidentReminder[]>([]);
+  const { hasUnread, unreadCount } = useNotificationFeed({ markSeenOnFocus: false });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +119,11 @@ export default function OwnerHomeScreen() {
         </View>
         <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/notifications' as any)} accessibilityRole="button" accessibilityLabel="Notifikasi">
           <Bell size={20} color="#0F172A" />
+          {hasUnread ? (
+            <View style={styles.notifBadge}>
+              <Text style={styles.notifBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -265,7 +272,9 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, gap: 2 },
   headerEyebrow: { fontSize: 9, fontWeight: '800', letterSpacing: 1, color: '#64748B' },
   heading: { fontSize: 18, fontWeight: '900', color: '#0F172A' },
-  headerButton: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
+  headerButton: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9', position: 'relative' },
+  notifBadge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: '#2563EB', borderWidth: 1.5, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  notifBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   content: { flexGrow: 1, padding: 16, paddingBottom: 20, gap: 14 },
   welcome: { padding: 18, borderRadius: 20, backgroundColor: '#1E40AF' },
   welcomeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

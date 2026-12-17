@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bell,
+  BellRing,
   CalendarDays,
   ChevronRight,
   ClipboardList,
@@ -12,237 +13,22 @@ import {
   RefreshCw,
   Wrench,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
-import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getSupabase } from '../services/supabase';
-import { isAllowedOwnerEmail } from '../services/supabaseAuth';
-import {
-  findUnpaidResidentsForMonth,
-  getCurrentMonthContext,
-  type ReminderInvoice,
-  type ReminderResident,
-} from '../services/paymentReminder';
+import { Text, TouchableOpacity } from '../components/typography';
+import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { formatLocalizedDate, useLanguage } from '../services/localization';
-
-type OwnerNotice = {
-  id: string;
-  kind: 'laporan' | 'pembayaran' | 'pengingat';
-  title: string;
-  content: string;
-  created_at: string;
-  route: '/owner-reports' | '/owner-payments';
-};
-
-type ResidentNotificationItem = {
-  id: string;
-  kind: 'pengumuman' | 'laporan';
-  category: 'penting' | 'agenda' | 'info' | 'laporan';
-  title: string;
-  content: string;
-  created_at: string;
-  manager_note?: string | null;
-  route?: '/complaint';
-};
 
 export default function NotificationsScreen() {
   const { language } = useLanguage();
-  const [isOwner, setIsOwner] = useState(false);
-  const [ownerNotices, setOwnerNotices] = useState<OwnerNotice[]>([]);
-  const [residentItems, setResidentItems] = useState<ResidentNotificationItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadNotifications = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const supabase = getSupabase();
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!authData.user) throw new Error('Silakan masuk kembali untuk melihat notifikasi.');
-
-      const { data: profile, error: profileError } = await supabase
-        .from('users')
-        .select('role, property_id')
-        .eq('id', authData.user.id)
-        .maybeSingle();
-      if (profileError) throw profileError;
-
-      if (profile?.role === 'pemilik') {
-        if (!isAllowedOwnerEmail(authData.user.email)) {
-          await supabase.auth.signOut();
-          throw new Error('Akses ditolak. Hanya 1 akun pemilik utama yang diizinkan.');
-        }
-        setIsOwner(true);
-        setResidentItems([]);
-
-        let propertyId = profile.property_id;
-        if (!propertyId) {
-          const { data: property, error: propertyError } = await supabase
-            .from('properties')
-            .select('id')
-            .eq('owner_id', authData.user.id)
-            .order('created_at', { ascending: true })
-            .limit(1)
-            .maybeSingle();
-          if (propertyError) throw propertyError;
-          propertyId = property?.id ?? null;
-        }
-        if (!propertyId) throw new Error('Properti kos belum terhubung dengan akun pemilik.');
-
-        const { data: residents, error: residentsError } = await supabase
-          .from('resident_details')
-          .select('id, full_name, room')
-          .eq('property_id', propertyId);
-        if (residentsError) throw residentsError;
-
-        const residentList = (residents ?? []) as ReminderResident[];
-        const names = Object.fromEntries(residentList.map((resident) => [resident.id, resident.full_name]));
-        const residentIds = Object.keys(names);
-        if (!residentIds.length) {
-          setOwnerNotices([]);
-          return;
-        }
-
-        const [reportsResult, invoicesResult] = await Promise.all([
-          supabase
-            .from('maintenance_reports')
-            .select('id, resident_id, title, description, created_at')
-            .eq('property_id', propertyId)
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('invoices')
-            .select('id, resident_id, period, total, status')
-            .in('resident_id', residentIds),
-        ]);
-        if (reportsResult.error) throw reportsResult.error;
-        if (invoicesResult.error) throw invoicesResult.error;
-
-        const invoices = (invoicesResult.data ?? []) as ReminderInvoice[];
-        const invoiceIds = invoices.map((invoice) => invoice.id);
-        const confirmationsResult = invoiceIds.length
-          ? await supabase
-              .from('payment_confirmations')
-              .select('id, invoice_id, resident_id, submitted_at')
-              .in('invoice_id', invoiceIds)
-              .order('submitted_at', { ascending: false })
-          : { data: [], error: null };
-        if (confirmationsResult.error) throw confirmationsResult.error;
-
-        const pendingIds = new Set((confirmationsResult.data ?? []).map((item) => item.invoice_id));
-        const { monthLabel } = getCurrentMonthContext();
-        const reminderTimestamp = new Date().toISOString();
-        const reminderNotices: OwnerNotice[] = findUnpaidResidentsForMonth(
-          residentList,
-          invoices,
-          pendingIds,
-        ).map((item) => ({
-          id: 'reminder-' + item.resident.id,
-          kind: 'pengingat',
-          title: `Pengingat tagihan: ${item.resident.full_name}${item.resident.room ? ` (Kamar ${item.resident.room})` : ''}`,
-          content: item.status === 'belum_ditagih'
-            ? `Belum dibuatkan tagihan bulan ${monthLabel}. Ketuk untuk menerbitkan tagihan.`
-            : `Tagihan bulan ${item.period || monthLabel} belum dibayar. Ketuk untuk mengingatkan penghuni.`,
-          created_at: reminderTimestamp,
-          route: '/owner-payments',
-        }));
-
-        const periods = Object.fromEntries(invoices.map((invoice) => [invoice.id, invoice.period]));
-        const reportNotices: OwnerNotice[] = (reportsResult.data ?? []).map((report) => ({
-          id: 'report-' + report.id,
-          kind: 'laporan',
-          title: 'Laporan kerusakan: ' + report.title,
-          content: (names[report.resident_id] ?? 'Penghuni') + ' mengirim laporan. ' + report.description,
-          created_at: report.created_at,
-          route: '/owner-reports',
-        }));
-        const paymentNotices: OwnerNotice[] = (confirmationsResult.data ?? []).map((confirmation) => ({
-          id: 'payment-' + confirmation.id,
-          kind: 'pembayaran',
-          title: 'Konfirmasi pembayaran',
-          content: (names[confirmation.resident_id] ?? 'Penghuni') + ' mengirim bukti/konfirmasi untuk tagihan ' + (periods[confirmation.invoice_id] ?? '') + '.',
-          created_at: confirmation.submitted_at,
-          route: '/owner-payments',
-        }));
-        setOwnerNotices([
-          ...reminderNotices,
-          ...[...reportNotices, ...paymentNotices].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
-        ]);
-        return;
-      }
-
-      setIsOwner(false);
-      setOwnerNotices([]);
-      const propertyId = profile?.property_id ?? null;
-
-      let announcementQuery = supabase
-        .from('announcements')
-        .select('id, category, title, content, published_at, manager_note')
-        .order('published_at', { ascending: false })
-        .limit(20);
-      if (propertyId) {
-        announcementQuery = announcementQuery.or('property_id.is.null,property_id.eq.' + propertyId);
-      } else {
-        announcementQuery = announcementQuery.is('property_id', null);
-      }
-
-      const reportsPromise = propertyId
-        ? supabase
-            .from('maintenance_reports')
-            .select('id, title, description, status, created_at')
-            .eq('property_id', propertyId)
-            .neq('resident_id', authData.user.id)
-            .order('created_at', { ascending: false })
-            .limit(20)
-        : Promise.resolve({ data: [], error: null });
-
-      const [announcementResult, reportsResult] = await Promise.all([
-        announcementQuery,
-        reportsPromise,
-      ]);
-      if (announcementResult.error) throw announcementResult.error;
-      if (reportsResult.error) throw reportsResult.error;
-
-      const statusLabel = (status: 'baru' | 'diproses' | 'selesai') =>
-        status === 'baru' ? 'Baru' : status === 'diproses' ? 'Sedang diproses' : 'Selesai';
-
-      const announcementItems: ResidentNotificationItem[] = (announcementResult.data ?? []).map((item) => ({
-        id: 'announcement-' + item.id,
-        kind: 'pengumuman',
-        category: item.category,
-        title: item.title,
-        content: item.content,
-        created_at: item.published_at,
-        manager_note: item.manager_note,
-      }));
-
-      const reportItems: ResidentNotificationItem[] = (reportsResult.data ?? []).map((report) => ({
-        id: 'report-' + report.id,
-        kind: 'laporan',
-        category: 'laporan',
-        title: 'Laporan kerusakan: ' + report.title,
-        content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
-        created_at: report.created_at,
-        route: '/complaint',
-      }));
-
-      setResidentItems(
-        [...announcementItems, ...reportItems].sort(
-          (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
-        ),
-      );
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadNotifications();
-  }, [loadNotifications]);
+  const {
+    isOwner,
+    ownerNotices,
+    residentItems,
+    isLoading,
+    error,
+    refresh,
+  } = useNotificationFeed({ markSeenOnFocus: true });
 
   const back = () => (router.canGoBack() ? router.back() : router.replace(isOwner ? '/owner-home' : '/home'));
 
@@ -256,10 +42,10 @@ export default function NotificationsScreen() {
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Notifikasi</Text>
           <Text style={styles.headerSubtitle}>
-            {isOwner ? 'Laporan kerusakan dan konfirmasi pembayaran' : 'Pengumuman pemilik dan laporan kerusakan'}
+            {isOwner ? 'Laporan kerusakan dan konfirmasi pembayaran' : 'Pengumuman, tagihan, pengingat, dan laporan'}
           </Text>
         </View>
-        <TouchableOpacity style={styles.iconButton} onPress={() => void loadNotifications()} accessibilityRole="button" accessibilityLabel="Muat ulang">
+        <TouchableOpacity style={styles.iconButton} onPress={() => void refresh()} accessibilityRole="button" accessibilityLabel="Muat ulang">
           <RefreshCw size={18} color="#2563EB" />
         </TouchableOpacity>
       </View>
@@ -275,7 +61,7 @@ export default function NotificationsScreen() {
             <Info size={26} color="#DC2626" />
             <Text style={styles.emptyTitle}>Notifikasi tidak dapat dimuat</Text>
             <Text style={styles.muted}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={() => void loadNotifications()}>
+            <TouchableOpacity style={styles.retryButton} onPress={() => void refresh()}>
               <Text style={styles.retryText}>Coba lagi</Text>
             </TouchableOpacity>
           </View>
@@ -332,10 +118,13 @@ export default function NotificationsScreen() {
           <View style={styles.emptyState}>
             <Bell size={28} color="#94A3B8" />
             <Text style={styles.emptyTitle}>Belum ada notifikasi</Text>
-            <Text style={styles.muted}>Pengumuman pemilik dan laporan kerusakan akan muncul di sini.</Text>
+            <Text style={styles.muted}>Pengumuman pemilik, pengingat tagihan, dan laporan kerusakan akan muncul di sini.</Text>
           </View>
         ) : (
           residentItems.map((item) => {
+            const isReminder = item.kind === 'pengingat';
+            const isInvoice = item.kind === 'tagihan';
+            const isReportOrUrgent = item.kind === 'laporan' || item.category === 'penting';
             const cardInner = (
               <>
                 <View style={styles.cardHeading}>
@@ -343,9 +132,15 @@ export default function NotificationsScreen() {
                     style={[
                       styles.categoryIcon,
                       item.kind === 'pengumuman' && item.category !== 'penting' && styles.infoIcon,
+                      isInvoice && styles.infoIcon,
+                      isReminder && styles.reminderIcon,
                     ]}>
                     {item.kind === 'laporan' ? (
                       <Wrench size={17} color="#DC2626" />
+                    ) : isReminder ? (
+                      <BellRing size={17} color="#B45309" />
+                    ) : isInvoice ? (
+                      <Receipt size={17} color="#2563EB" />
                     ) : item.category === 'agenda' ? (
                       <CalendarDays size={17} color="#2563EB" />
                     ) : (
@@ -356,15 +151,20 @@ export default function NotificationsScreen() {
                     <Text
                       style={[
                         styles.category,
-                        (item.kind === 'laporan' || item.category === 'penting') && { color: '#B91C1C' },
+                        isReportOrUrgent && { color: '#B91C1C' },
+                        isReminder && { color: '#B45309' },
                       ]}>
                       {item.kind === 'laporan'
                         ? 'LAPORAN KERUSAKAN'
-                        : item.category === 'penting'
-                          ? 'PENGUMUMAN PENTING'
-                          : item.category === 'agenda'
-                            ? 'AGENDA'
-                            : 'PENGUMUMAN'}
+                        : isReminder
+                          ? 'PENGINGAT PEMBAYARAN'
+                          : isInvoice
+                            ? 'TAGIHAN KOS'
+                            : item.category === 'penting'
+                              ? 'PENGUMUMAN PENTING'
+                              : item.category === 'agenda'
+                                ? 'AGENDA'
+                                : 'PENGUMUMAN'}
                     </Text>
                     <Text style={styles.date}>
                       {formatLocalizedDate(item.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
