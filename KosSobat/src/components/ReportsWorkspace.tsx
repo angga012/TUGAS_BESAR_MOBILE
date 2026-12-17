@@ -286,7 +286,10 @@ export function ReportsWorkspace({ role }: { role: Role }) {
     const nextStatus: ReportStatus = report.status === 'baru' ? 'diproses' : 'selesai';
     setBusy(true);
     try {
-      const { error: updateError } = await getSupabase().from('maintenance_reports').update({ status: nextStatus }).eq('id', report.id);
+      const { error: updateError } = await getSupabase()
+        .from('maintenance_reports')
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq('id', report.id);
       if (updateError) throw updateError;
       void notifyAppEvent('report_status', report.id);
       await load();

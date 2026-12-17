@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { AppState, ActivityIndicator, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
@@ -92,8 +92,8 @@ export default function AnnouncementsScreen() {
   const [announcementPendingDelete, setAnnouncementPendingDelete] = useState<Announcement | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const loadAnnouncements = useCallback(async () => {
-    setIsLoading(true);
+  const loadAnnouncements = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const supabase = getSupabase();
@@ -161,12 +161,34 @@ export default function AnnouncementsScreen() {
     } catch (loadError) {
       setError(getErrorMessage(loadError, 'Pengumuman gagal dimuat.'));
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadAnnouncements();
+  }, [loadAnnouncements]);
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const channel = supabase
+      .channel(`realtime-announcements-${channelId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+        void loadAnnouncements(true);
+      })
+      .subscribe();
+
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void loadAnnouncements(true);
+      }
+    }, 5000);
+
+    return () => {
+      void supabase.removeChannel(channel);
+      clearInterval(pollTimer);
+    };
   }, [loadAnnouncements]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace(isOwner ? '/owner-home' : '/home'));
