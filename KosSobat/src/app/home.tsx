@@ -84,7 +84,7 @@ export default function BerandaPenghuniScreen() {
             tintColor="#2563EB"
           />
         }>
-        {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Tanpa koneksi internet — menampilkan data terakhir tersimpan{offlineSavedAt ? ` (${formatLocalizedDate(offlineSavedAt, language, { dateStyle: 'medium', timeStyle: 'short' })})` : ''}</Text></View> : null}
+        {isOffline ? <View style={styles.offlineBanner}><Text style={styles.offlineText}>Tidak dapat menghubungi server — menampilkan data terakhir tersimpan{offlineSavedAt ? ` (${formatLocalizedDate(offlineSavedAt, language, { dateStyle: 'medium', timeStyle: 'short' })})` : ''}</Text></View> : null}
         {isLoading && !data ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#2563EB" />

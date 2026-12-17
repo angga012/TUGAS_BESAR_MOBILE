@@ -84,20 +84,6 @@ export default function ProfileScreen() {
     }
   };
 
-  const handlePasswordReset = async () => {
-    if (!profile?.email) {
-      showAlert('Alamat surel tidak tersedia', 'Alamat surel akun tidak dapat ditemukan untuk mengirim tautan pengaturan ulang.');
-      return;
-    }
-    try {
-      const { error } = await getSupabase().auth.resetPasswordForEmail(profile.email);
-      if (error) throw error;
-      showAlert('Surel terkirim', `Tautan pengaturan ulang kata sandi dikirim ke ${profile.email}.`);
-    } catch (error) {
-      showAlert('Gagal mengirim surel', error instanceof Error ? error.message : 'Silakan coba lagi.');
-    }
-  };
-
   const showHousingInformation = () => {
     setInfoModal({
       title: 'Informasi Kos',
@@ -191,7 +177,7 @@ export default function ProfileScreen() {
             <ChevronRight size={20} color="#64748B" />
           </TouchableOpacity>
           <View style={styles.menuDivider} />
-          <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={handlePasswordReset}>
+          <TouchableOpacity style={styles.menuRow} activeOpacity={0.7} onPress={() => router.push('/change-password')} accessibilityRole="button">
             <View style={styles.menuIconBox}>
               <KeyRound size={19} color="#315E83" />
             </View>
@@ -202,7 +188,8 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => showAlert('Bantuan & Tanya Jawab', '1. Jam Malam: Gerbang dikunci pkl 22.00.\n2. Pembayaran sewa paling lambat tgl 15 tiap bulan.\n3. Kendala fasilitas laporkan via menu Lapor Kerusakan.')}>
+            onPress={() => router.push('/help')}
+            accessibilityRole="button">
             <View style={styles.menuIconBox}>
               <HelpCircle size={19} color="#315E83" />
             </View>
