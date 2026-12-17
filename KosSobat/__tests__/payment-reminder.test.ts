@@ -5,6 +5,7 @@ import {
   getCurrentMonthContext,
   notifyOwnerUnpaidResidentsOncePerDay,
   sendPaymentReminderToResident,
+  sortInvoicesByLatestActivity,
 } from '../src/services/paymentReminder';
 import { getSupabase } from '../src/services/supabase';
 import { notifyAppEvent } from '../src/services/notification';
@@ -33,6 +34,16 @@ const mockNotifyAppEvent = notifyAppEvent as jest.Mock;
 describe('paymentReminder service', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('sorts invoices by last update, then creation time', () => {
+    const result = sortInvoicesByLatestActivity([
+      { id: 'old', created_at: '2026-12-17T08:00:00Z', updated_at: '2026-12-17T08:00:00Z' },
+      { id: 'new', created_at: '2026-12-17T10:00:00Z', updated_at: '2026-12-17T10:00:00Z' },
+      { id: 'updated', created_at: '2026-12-17T07:00:00Z', updated_at: '2026-12-17T12:00:00Z' },
+    ]);
+
+    expect(result.map((invoice) => invoice.id)).toEqual(['updated', 'new', 'old']);
   });
 
   it('finds residents who have not paid in the current month and excludes paid or pending residents', () => {

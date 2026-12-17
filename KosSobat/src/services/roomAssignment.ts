@@ -4,6 +4,14 @@ export type RoomOccupant = {
   floor: string | null;
 };
 
+export function parseRoomNumber(value: unknown): number | null {
+  const normalized = String(value ?? '').trim();
+  if (!/^[0-9]+$/.test(normalized)) return null;
+
+  const parsed = Number(normalized);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
 export function isRoomOccupied(
   residents: RoomOccupant[],
   room: number,

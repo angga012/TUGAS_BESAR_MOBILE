@@ -1,4 +1,14 @@
-import { isRoomOccupied } from '../src/services/roomAssignment';
+import { isRoomOccupied, parseRoomNumber } from '../src/services/roomAssignment';
+
+describe('parseRoomNumber', () => {
+  it.each(['1', ' 1 ', 1, '001'])('parses valid room input %p', (value) => {
+    expect(parseRoomNumber(value)).toBe(Number(value));
+  });
+
+  it.each(['', '1a', '1.5', null, undefined, Number.MAX_SAFE_INTEGER + 1])('rejects invalid room input %p', (value) => {
+    expect(parseRoomNumber(value)).toBeNull();
+  });
+});
 
 describe('isRoomOccupied', () => {
   const residents = [

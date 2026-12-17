@@ -6,6 +6,7 @@ import {
   fetchNotificationFeed,
   getLastSeenNotificationAt,
   markNotificationsAsSeen,
+  recordRealtimeInvoiceUpdate,
   subscribeNotificationsSeen,
   type NotificationFeedResult,
   type OwnerNotice,
@@ -138,7 +139,9 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => {
           void loadNotifications(true);
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, (payload) => {
+          const invoiceId = 'id' in payload.new ? payload.new.id : null;
+          if (typeof invoiceId === 'string') recordRealtimeInvoiceUpdate(invoiceId);
           void loadNotifications(true);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {

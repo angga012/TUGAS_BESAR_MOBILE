@@ -13,12 +13,13 @@ import {
   getCurrentMonthContext,
   notifyOwnerUnpaidResidentsOncePerDay,
   sendPaymentReminderToResident,
+  sortInvoicesByLatestActivity,
   type UnpaidResidentReminder,
 } from '../services/paymentReminder';
 import { formatLocalizedDate, translateText, useLanguage, useLocalizedAlert } from '../services/localization';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
-type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string };
+type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string; updated_at: string };
 type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string; proof_path: string | null; proofUrl?: string | null };
 
 export default function OwnerPaymentsScreen() {
@@ -86,9 +87,13 @@ export default function OwnerPaymentsScreen() {
         return;
       }
 
-      const { data: invoiceRows, error: invoiceError } = await supabase.from('invoices').select('id, resident_id, period, total, due_date, status, description, created_at').in('resident_id', residentIds).order('due_date', { ascending: false });
+      const { data: invoiceRows, error: invoiceError } = await supabase.from('invoices')
+        .select('id, resident_id, period, total, due_date, status, description, created_at, updated_at')
+        .in('resident_id', residentIds)
+        .order('updated_at', { ascending: false })
+        .order('created_at', { ascending: false });
       if (invoiceError) throw invoiceError;
-      const invoiceList = (invoiceRows ?? []) as Invoice[];
+      const invoiceList = sortInvoicesByLatestActivity((invoiceRows ?? []) as Invoice[]);
       setInvoices(invoiceList);
       const invoiceIds = invoiceList.map((invoice) => invoice.id);
       if (invoiceIds.length === 0) {

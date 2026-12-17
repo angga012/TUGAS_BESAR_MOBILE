@@ -7,7 +7,7 @@ import { OwnerRoomStats } from '../components/OwnerRoomStats';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
-import { isRoomOccupied } from '../services/roomAssignment';
+import { isRoomOccupied, parseRoomNumber } from '../services/roomAssignment';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 
 type Resident = {
@@ -82,13 +82,13 @@ export default function OwnerRoomsScreen() {
 
   const saveAssignment = async () => {
     if (!editingResident || !propertyId) return;
-    if (!/^\d+$/.test(editRoom) || !/^\d+$/.test(editFloor)) {
+    const room = parseRoomNumber(editRoom);
+    const floor = parseRoomNumber(editFloor);
+    if (room === null || floor === null) {
       setAssignmentError('Nomor kamar dan lantai harus berupa angka.');
       return;
     }
 
-    const room = Number(editRoom);
-    const floor = Number(editFloor);
     if (!Number.isSafeInteger(room) || room < 1 || room > registeredRoomCount) {
       setAssignmentError(`Nomor kamar harus antara 1 dan ${registeredRoomCount}.`);
       return;

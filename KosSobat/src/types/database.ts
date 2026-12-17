@@ -74,6 +74,7 @@ export type Database = {
         status: 'unpaid' | 'pending' | 'paid';
         description: string | null;
         created_at: string;
+        updated_at: string;
       }, 'resident_id' | 'period' | 'total' | 'due_date'>;
       announcements: Table<{
         id: string;

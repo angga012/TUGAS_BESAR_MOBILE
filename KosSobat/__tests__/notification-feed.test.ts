@@ -190,6 +190,45 @@ describe('notificationFeed sorting, filtering, and unread badges', () => {
     ]);
   });
 
+  it('creates a fresh resident notification when the owner updates an invoice status', async () => {
+    mockGetSupabase.mockReturnValue({
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: { session: { user: { id: 'res-1', email: 'angga@kos.id' } } },
+        }),
+      },
+      from: jest.fn((table: string) => {
+        if (table === 'users') {
+          return makeQuery({ data: { role: 'penghuni', property_id: 'prop-1' }, error: null });
+        }
+        if (table === 'invoices') {
+          return makeQuery({
+            data: [{
+              id: 'invoice-1',
+              period: 'Desember 2026',
+              total: 800000,
+              status: 'paid',
+              created_at: '2026-12-01T10:00:00Z',
+              updated_at: '2026-12-18T16:20:00Z',
+            }],
+            error: null,
+          });
+        }
+        return makeQuery({ data: [], error: null });
+      }),
+    } as unknown as ReturnType<typeof getSupabase>);
+
+    const feed = await fetchNotificationFeed();
+    const paymentNotice = feed.residentItems.find((item) => item.id.startsWith('invoice-invoice-1-'));
+
+    expect(paymentNotice).toMatchObject({
+      kind: 'tagihan',
+      title: 'Pembayaran Dikonfirmasi: Desember 2026',
+      created_at: '2026-12-18T16:20:00Z',
+    });
+    expect(feed.latestTimestamp).toBe(Date.parse('2026-12-18T16:20:00Z'));
+  });
+
   it('tracks unread badge counts, clears when read, and reappears only when a newer notification arrives', async () => {
     const listener = jest.fn();
     const unsubscribe = subscribeNotificationsSeen(listener);

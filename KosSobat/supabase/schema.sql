@@ -177,8 +177,13 @@ create table if not exists public.invoices (
   due_date date not null,
   status text not null default 'unpaid' check (status in ('unpaid', 'pending', 'paid')),
   description text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
+alter table public.invoices add column if not exists updated_at timestamptz;
+update public.invoices set updated_at = coalesce(created_at, now()) where updated_at is null;
+alter table public.invoices alter column updated_at set default now();
+alter table public.invoices alter column updated_at set not null;
 
 create table if not exists public.announcements (
   id uuid primary key default gen_random_uuid(),
@@ -1106,6 +1111,12 @@ create trigger touch_maintenance_reports_updated_at
 drop trigger if exists touch_announcements_updated_at on public.announcements;
 create trigger touch_announcements_updated_at
   before update on public.announcements
+  for each row
+  execute function public.touch_updated_at();
+
+drop trigger if exists touch_invoice_updated_at on public.invoices;
+create trigger touch_invoice_updated_at
+  before update on public.invoices
   for each row
   execute function public.touch_updated_at();
 

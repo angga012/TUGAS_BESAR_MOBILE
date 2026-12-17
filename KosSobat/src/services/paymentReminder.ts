@@ -18,7 +18,19 @@ export type ReminderInvoice = {
   total: number;
   due_date: string;
   status: 'unpaid' | 'pending' | 'paid';
+  created_at?: string;
+  updated_at?: string | null;
 };
+
+export function sortInvoicesByLatestActivity<T extends Pick<ReminderInvoice, 'created_at' | 'updated_at'>>(
+  invoices: T[],
+): T[] {
+  return [...invoices].sort((a, b) => {
+    const aTimestamp = Date.parse(a.updated_at || a.created_at || '');
+    const bTimestamp = Date.parse(b.updated_at || b.created_at || '');
+    return bTimestamp - aTimestamp;
+  });
+}
 
 export type UnpaidResidentStatus = 'belum_ditagih' | 'belum_bayar';
 
