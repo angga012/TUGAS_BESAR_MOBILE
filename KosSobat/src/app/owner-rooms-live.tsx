@@ -2,8 +2,10 @@ import { router } from 'expo-router';
 import { ArrowLeft, Home, Mail, MapPin, MessageSquare, Pencil, Phone, RefreshCw, Search, User, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 
 type Resident = {
@@ -19,6 +21,7 @@ type Resident = {
 };
 
 export default function OwnerRoomsScreen() {
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [propertyName, setPropertyName] = useState('');
   const [propertyId, setPropertyId] = useState('');
   const [registeredRoomCount, setRegisteredRoomCount] = useState(0);
@@ -246,7 +249,13 @@ export default function OwnerRoomsScreen() {
     </Modal>
     <View style={styles.nav}>
       <TouchableOpacity style={styles.navItem} onPress={() => router.push('/owner-home')}><Home size={19} color="#64748B"/><Text style={styles.navText}>Beranda</Text></TouchableOpacity>
-      <TouchableOpacity style={styles.navItem} onPress={() => router.push('/owner-forum')}><MessageSquare size={19} color="#64748B"/><Text style={styles.navText}>Pesan</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.navItem} onPress={() => router.push('/owner-forum')}>
+        <View style={{ position: 'relative' }}>
+          <MessageSquare size={19} color="#64748B"/>
+          <BlueBadge count={unreadChatCount} />
+        </View>
+        <Text style={styles.navText}>Pesan</Text>
+      </TouchableOpacity>
       <TouchableOpacity style={styles.navItem} onPress={() => router.push('/owner-profile')}><User size={19} color="#64748B"/><Text style={styles.navText}>Profil</Text></TouchableOpacity>
     </View>
   </SafeAreaView>;

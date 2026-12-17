@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { ArrowLeft, Home, MessageSquare, Send, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Text, TextInput, TouchableOpacity } from './typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { markChatAsSeen } from '../services/chatBadge';
 import { getSupabase } from '../services/supabase';
 import { getConfiguredOwnerEmail, isAllowedOwnerEmail } from '../services/supabaseAuth';
 import { formatLocalizedDate, useLanguage } from '../services/localization';
@@ -232,6 +233,17 @@ export function ChatWorkspace({ role }: { role: Role }) {
     }, 5000);
     return () => clearInterval(timer);
   }, [loadLatestIncomingMessage, loadMessages, userId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      const latestTimestamp = messages.reduce(
+        (max, item) => Math.max(max, Date.parse(item.created_at) || 0),
+        0,
+      );
+      void markChatAsSeen(userId, latestTimestamp);
+    }, [messages, userId]),
+  );
 
   useEffect(() => {
     if (messages.length > 0) scrollRef.current?.scrollToEnd({ animated: true });

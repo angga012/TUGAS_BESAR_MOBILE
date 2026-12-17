@@ -26,8 +26,10 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import {
   createProfilePhotoSignedUrl,
   profilePhotoErrorMessage,
@@ -53,6 +55,7 @@ type OwnerProperty = {
 export default function OwnerProfileScreen() {
   const { language, changeLanguage } = useLanguage();
   const showAlert = useLocalizedAlert();
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [ownerId, setOwnerId] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -865,7 +868,11 @@ export default function OwnerProfileScreen() {
           <Home size={21} color="#64748B" /><Text style={styles.navLabel}>Beranda</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Pesan">
-          <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Pesan</Text>
+          <View style={{ position: 'relative' }}>
+            <MessageSquare size={21} color="#64748B" />
+            <BlueBadge count={unreadChatCount} />
+          </View>
+          <Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Profil aktif">
           <User size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Profil</Text>

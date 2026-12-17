@@ -27,10 +27,12 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKostDashboard } from '../hooks/useKostDashboard';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { formatLocalizedDate, useLanguage } from '../services/localization';
 
 const APP_LOGO = require('../Prototype/logo.png');
@@ -39,6 +41,7 @@ export default function BerandaPenghuniScreen() {
   const { language } = useLanguage();
   const { data, isLoading, isRefreshing, error, refetch, onRefresh, isOffline, offlineSavedAt } = useKostDashboard();
   const { hasUnread, unreadCount } = useNotificationFeed({ markSeenOnFocus: false });
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
 
   const formatRupiah = (value?: number) => {
     if (typeof value !== 'number') return 'Rp 0';
@@ -336,6 +339,7 @@ export default function BerandaPenghuniScreen() {
           onPress={() => router.push('/forum')}>
           <View style={{ position: 'relative' }}>
             <MessageSquare size={21} color="#64748B" />
+            <BlueBadge count={unreadChatCount} />
           </View>
           <Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>

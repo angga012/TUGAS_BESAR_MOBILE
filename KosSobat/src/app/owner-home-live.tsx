@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import { AlertTriangle, Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
   findUnpaidResidentsForMonth,
@@ -35,6 +37,7 @@ export default function OwnerHomeScreen() {
   const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
   const [unpaidReminders, setUnpaidReminders] = useState<UnpaidResidentReminder[]>([]);
   const { hasUnread, unreadCount } = useNotificationFeed({ markSeenOnFocus: false });
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,7 +257,11 @@ export default function OwnerHomeScreen() {
           <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Pesan">
-          <MessageSquare size={21} color="#64748B" /><Text style={styles.navLabel}>Pesan</Text>
+          <View style={{ position: 'relative' }}>
+            <MessageSquare size={21} color="#64748B" />
+            <BlueBadge count={unreadChatCount} />
+          </View>
+          <Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
           <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>

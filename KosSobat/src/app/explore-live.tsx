@@ -9,8 +9,10 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { getSupabase } from '../services/supabase';
 
 type Resident = {
@@ -22,6 +24,7 @@ type Resident = {
 };
 
 export default function ExploreRoomsScreen() {
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [residents, setResidents] = useState<Resident[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -190,7 +193,10 @@ export default function ExploreRoomsScreen() {
           <Text style={styles.navText}>Beranda</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.push('/forum')}>
-          <MessageSquare size={20} color="#64748B" />
+          <View style={{ position: 'relative' }}>
+            <MessageSquare size={20} color="#64748B" />
+            <BlueBadge count={unreadChatCount} />
+          </View>
           <Text style={styles.navText}>Pesan</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.navItem} onPress={() => router.push('/profile')}>

@@ -20,8 +20,10 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { BlueBadge } from '../components/BlueBadge';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { getSupabase } from '../services/supabase';
 import { unregisterPushNotificationsAsync } from '../services/notification';
 import { loadCurrentResidentProfile, type ResidentProfile } from '../services/residentProfile';
@@ -31,6 +33,7 @@ import type { AppLanguage } from '../services/localization';
 export default function ProfileScreen() {
   const { language, changeLanguage } = useLanguage();
   const showAlert = useLocalizedAlert();
+  const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [profile, setProfile] = useState<ResidentProfile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [infoModal, setInfoModal] = useState<{ title: string; content: string } | null>(null);
@@ -286,6 +289,7 @@ export default function ProfileScreen() {
           onPress={() => router.push('/forum')}>
           <View style={{ position: 'relative' }}>
             <MessageSquare size={21} color="#64748B" />
+            <BlueBadge count={unreadChatCount} />
           </View>
           <Text style={styles.navLabel}>Pesan</Text>
         </TouchableOpacity>
