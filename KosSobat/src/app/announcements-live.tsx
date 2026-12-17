@@ -285,14 +285,10 @@ export default function AnnouncementsScreen() {
   };
 
   const canEditAnnouncement = (item: Announcement) =>
-    Boolean(isOwner && publisherPropertyId && item.property_id === publisherPropertyId);
+    Boolean(isOwner && (item.property_id === null || item.property_id === publisherPropertyId));
 
   const canDeleteAnnouncement = (item: Announcement) =>
-    Boolean(
-      item.property_id
-      && item.property_id === publisherPropertyId
-      && (isOwner || item.created_by === currentUserId),
-    );
+    Boolean(isOwner && (item.property_id === null || item.property_id === publisherPropertyId));
 
   const removeAnnouncement = async (item: Announcement) => {
     if (deletingAnnouncementId) return;

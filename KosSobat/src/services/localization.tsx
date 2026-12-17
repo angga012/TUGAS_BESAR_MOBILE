@@ -464,7 +464,7 @@ type LanguageContextValue = {
 
 const LanguageContext = createContext<LanguageContextValue>({
   language: 'id',
-  changeLanguage: async () => {},
+  changeLanguage: async () => { },
 });
 
 export function translateText(text: string, language: AppLanguage): string {
