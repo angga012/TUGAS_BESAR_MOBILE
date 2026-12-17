@@ -1,11 +1,10 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { fetchUnreadChatCount } from '../services/chatBadge';
 import { getSupabase } from '../services/supabase';
 
 export function useUnreadMessages() {
-  const channelId = useId();
   const [unreadCount, setUnreadCount] = useState(0);
 
   const refreshUnread = useCallback(async () => {
@@ -25,6 +24,7 @@ export function useUnreadMessages() {
 
   useEffect(() => {
     const supabase = getSupabase();
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const channel = supabase
       .channel(`realtime-unread-chat-${channelId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => {
@@ -38,11 +38,18 @@ export function useUnreadMessages() {
       }
     });
 
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void refreshUnread();
+      }
+    }, 5000);
+
     return () => {
       void supabase.removeChannel(channel);
       appStateSub.remove();
+      clearInterval(pollTimer);
     };
-  }, [channelId, refreshUnread]);
+  }, [refreshUnread]);
 
   return {
     unreadCount,

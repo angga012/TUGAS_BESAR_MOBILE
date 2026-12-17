@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
   countUnreadNotifications,
@@ -22,7 +22,6 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  const channelId = useId();
   const userIdRef = useRef<string | null>(null);
   const latestTimestampRef = useRef(0);
 
@@ -71,6 +70,7 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
 
   useEffect(() => {
     const supabase = getSupabase();
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const channel = supabase
       .channel(`realtime-notifications-${channelId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
@@ -96,11 +96,18 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
       }
     });
 
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void loadNotifications(true);
+      }
+    }, 5000);
+
     return () => {
       void supabase.removeChannel(channel);
       appStateSub.remove();
+      clearInterval(pollTimer);
     };
-  }, [channelId, loadNotifications]);
+  }, [loadNotifications]);
 
   return {
     isOwner,

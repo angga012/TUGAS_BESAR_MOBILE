@@ -397,9 +397,17 @@ export function ChatWorkspace({ role }: { role: Role }) {
             value={draft}
             onChangeText={setDraft}
             multiline
+            returnKeyType="send"
             submitBehavior="submit"
             enterKeyHint="send"
             onSubmitEditing={() => void sendMessage()}
+            onKeyPress={(event) => {
+              const nativeEvent = event.nativeEvent as { key?: string; shiftKey?: boolean };
+              if (nativeEvent.key === 'Enter' && !nativeEvent.shiftKey) {
+                event.preventDefault?.();
+                void sendMessage();
+              }
+            }}
             maxLength={4000}
           />
           <TouchableOpacity
