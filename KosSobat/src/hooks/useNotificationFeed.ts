@@ -6,24 +6,28 @@ import {
   fetchNotificationFeed,
   getLastSeenNotificationAt,
   markNotificationsAsSeen,
+  type NotificationFeedResult,
   type OwnerNotice,
   type ResidentNotificationItem,
 } from '../services/notificationFeed';
 import { getSupabase } from '../services/supabase';
+
+let cachedNotificationFeed: NotificationFeedResult | null = null;
 
 type UseNotificationFeedOptions = {
   markSeenOnFocus?: boolean;
 };
 
 export function useNotificationFeed({ markSeenOnFocus = false }: UseNotificationFeedOptions = {}) {
-  const [isOwner, setIsOwner] = useState(false);
-  const [ownerNotices, setOwnerNotices] = useState<OwnerNotice[]>([]);
-  const [residentItems, setResidentItems] = useState<ResidentNotificationItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isOwner, setIsOwner] = useState(cachedNotificationFeed?.isOwner ?? false);
+  const [ownerNotices, setOwnerNotices] = useState<OwnerNotice[]>(cachedNotificationFeed?.ownerNotices ?? []);
+  const [residentItems, setResidentItems] = useState<ResidentNotificationItem[]>(cachedNotificationFeed?.residentItems ?? []);
+  const [isLoading, setIsLoading] = useState(cachedNotificationFeed === null);
   const [error, setError] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  const userIdRef = useRef<string | null>(null);
-  const latestTimestampRef = useRef(0);
+  const userIdRef = useRef<string | null>(cachedNotificationFeed?.userId ?? null);
+  const latestTimestampRef = useRef(cachedNotificationFeed?.latestTimestamp ?? 0);
+  const isFetchingRef = useRef(false);
 
   const syncUnreadState = useCallback(async (
     userId: string,
@@ -40,10 +44,14 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
   }, [markSeenOnFocus]);
 
   const loadNotifications = useCallback(async (silent = false) => {
-    if (!silent) setIsLoading(true);
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    const hasCachedData = cachedNotificationFeed !== null;
+    if (!silent && !hasCachedData) setIsLoading(true);
     setError(null);
     try {
       const feed = await fetchNotificationFeed();
+      cachedNotificationFeed = feed;
       userIdRef.current = feed.userId;
       latestTimestampRef.current = feed.latestTimestamp;
       setIsOwner(feed.isOwner);
@@ -56,9 +64,12 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
 
       await syncUnreadState(feed.userId, timestamps, feed.latestTimestamp);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
+      if (!hasCachedData) {
+        setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
+      }
     } finally {
-      if (!silent) setIsLoading(false);
+      isFetchingRef.current = false;
+      setIsLoading(false);
     }
   }, [syncUnreadState]);
 
@@ -100,12 +111,19 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
       if (AppState.currentState === 'active') {
         void loadNotifications(true);
       }
-    }, 5000);
+    }, 30000);
+
+    const { data: authSub } = getSupabase().auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        cachedNotificationFeed = null;
+      }
+    });
 
     return () => {
       void supabase.removeChannel(channel);
       appStateSub.remove();
       clearInterval(pollTimer);
+      authSub.subscription.unsubscribe();
     };
   }, [loadNotifications]);
 

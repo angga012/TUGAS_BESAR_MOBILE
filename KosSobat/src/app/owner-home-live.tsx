@@ -207,25 +207,6 @@ export default function OwnerHomeScreen() {
               </View>
             ) : null}
 
-            <View style={styles.statsRow}>
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Kamar terisi</Text>
-                <Text style={styles.statValue}>{occupiedRoomCount}</Text>
-              </View>
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Kamar kosong</Text>
-                <Text style={styles.statValue}>{vacantRoomCount}</Text>
-              </View>
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Kamar terdaftar</Text>
-                <Text style={styles.statValue}>{property.room_count}</Text>
-              </View>
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>Lantai</Text>
-                <Text style={styles.statValue}>{property.floor_count}</Text>
-              </View>
-            </View>
-
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <View><Text style={styles.sectionTitle}>Menu utama</Text><Text style={styles.sectionCaption}>Kelola kegiatan kos</Text></View>
@@ -312,10 +293,6 @@ const styles = StyleSheet.create({
   reminderItem: { color: '#78350F', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   reminderButton: { marginTop: 4, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 11, backgroundColor: '#D97706' },
   reminderButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statCard: { flex: 1, minWidth: 0, minHeight: 78, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
-  statValue: { marginTop: 1, color: '#0F172A', fontSize: 18, fontWeight: '900' },
-  statLabel: { minHeight: 26, color: '#64748B', fontSize: 9, lineHeight: 13, fontWeight: '600', textAlign: 'center' },
   section: { gap: 10 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { color: '#0F172A', fontSize: 16, fontWeight: '900' },

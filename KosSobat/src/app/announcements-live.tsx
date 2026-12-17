@@ -144,18 +144,20 @@ export default function AnnouncementsScreen() {
       let { data, error: queryError } = await buildAnnouncementQuery(
         'id, category, title, content, published_at, manager_note, property_id, created_by',
       );
+      let rows = (data ?? []) as unknown as Announcement[];
       if (queryError && isMissingCreatedByError(queryError)) {
         const fallbackResult = await buildAnnouncementQuery(
           'id, category, title, content, published_at, manager_note, property_id',
         );
-        data = (fallbackResult.data ?? []).map((row: Record<string, unknown>) => ({
+        const fallbackRows = (fallbackResult.data ?? []) as unknown as Omit<Announcement, 'created_by'>[];
+        rows = fallbackRows.map((row) => ({
           ...row,
           created_by: null,
         }));
         queryError = fallbackResult.error;
       }
       if (queryError) throw queryError;
-      setItems((data ?? []) as Announcement[]);
+      setItems(rows);
     } catch (loadError) {
       setError(getErrorMessage(loadError, 'Pengumuman gagal dimuat.'));
     } finally {

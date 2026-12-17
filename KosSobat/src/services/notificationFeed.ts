@@ -37,6 +37,21 @@ export type NotificationFeedResult = {
 };
 
 const LAST_SEEN_KEY_PREFIX = 'kossobat:notifications:last-seen:';
+const FETCH_TIMEOUT_MS = 12000;
+
+async function withTimeout<T>(promise: PromiseLike<T>, ms = FETCH_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Koneksi lambat atau timeout. Silakan coba lagi.')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export async function getLastSeenNotificationAt(userId: string): Promise<number> {
   try {
@@ -70,20 +85,27 @@ export function countUnreadNotifications(timestamps: string[], lastSeenAt: numbe
 
 export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
   const supabase = getSupabase();
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  if (authError) throw authError;
-  if (!authData.user) throw new Error('Silakan masuk kembali untuk melihat notifikasi.');
+  const { data: sessionData } = await supabase.auth.getSession();
+  let user = sessionData.session?.user ?? null;
+  if (!user) {
+    const { data: authData, error: authError } = await withTimeout(supabase.auth.getUser());
+    if (authError) throw authError;
+    user = authData.user;
+  }
+  if (!user) throw new Error('Silakan masuk kembali untuk melihat notifikasi.');
 
-  const userId = authData.user.id;
-  const { data: profile, error: profileError } = await supabase
-    .from('users')
-    .select('role, property_id')
-    .eq('id', userId)
-    .maybeSingle();
+  const userId = user.id;
+  const { data: profile, error: profileError } = await withTimeout(
+    supabase
+      .from('users')
+      .select('role, property_id')
+      .eq('id', userId)
+      .maybeSingle(),
+  );
   if (profileError) throw profileError;
 
   if (profile?.role === 'pemilik') {
-    if (!isAllowedOwnerEmail(authData.user.email)) {
+    if (!isAllowedOwnerEmail(user.email)) {
       await supabase.auth.signOut();
       throw new Error('Akses ditolak. Hanya 1 akun pemilik utama yang diizinkan.');
     }
@@ -115,28 +137,33 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
       return { userId, isOwner: true, ownerNotices: [], residentItems: [], latestTimestamp: 0 };
     }
 
-    const [reportsResult, invoicesResult] = await Promise.all([
+    const [reportsResult, invoicesResult] = await withTimeout(Promise.all([
       supabase
         .from('maintenance_reports')
         .select('id, resident_id, title, description, created_at')
         .eq('property_id', propertyId)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(30),
       supabase
         .from('invoices')
         .select('id, resident_id, period, total, status')
-        .in('resident_id', residentIds),
-    ]);
+        .in('resident_id', residentIds)
+        .limit(100),
+    ]));
     if (reportsResult.error) throw reportsResult.error;
     if (invoicesResult.error) throw invoicesResult.error;
 
     const invoices = (invoicesResult.data ?? []) as ReminderInvoice[];
     const invoiceIds = invoices.map((invoice) => invoice.id);
     const confirmationsResult = invoiceIds.length
-      ? await supabase
+      ? await withTimeout(
+        supabase
           .from('payment_confirmations')
           .select('id, invoice_id, resident_id, submitted_at')
           .in('invoice_id', invoiceIds)
           .order('submitted_at', { ascending: false })
+          .limit(30),
+      )
       : { data: [], error: null };
     if (confirmationsResult.error) throw confirmationsResult.error;
 
@@ -200,12 +227,12 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
 
   const reportsPromise = propertyId
     ? supabase
-        .from('maintenance_reports')
-        .select('id, title, description, status, created_at')
-        .eq('property_id', propertyId)
-        .neq('resident_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(20)
+      .from('maintenance_reports')
+      .select('id, title, description, status, created_at')
+      .eq('property_id', propertyId)
+      .neq('resident_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20)
     : Promise.resolve({ data: [], error: null });
 
   const remindersPromise = supabase
@@ -223,12 +250,12 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     .order('created_at', { ascending: false })
     .limit(10);
 
-  const [announcementResult, reportsResult, remindersResult, invoicesResult] = await Promise.all([
+  const [announcementResult, reportsResult, remindersResult, invoicesResult] = await withTimeout(Promise.all([
     announcementQuery,
     reportsPromise,
     remindersPromise,
     invoicesPromise,
-  ]);
+  ]));
   if (announcementResult.error) throw announcementResult.error;
   if (reportsResult.error) throw reportsResult.error;
   if (remindersResult.error) throw remindersResult.error;

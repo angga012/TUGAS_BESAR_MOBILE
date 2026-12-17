@@ -3,6 +3,7 @@ import { ArrowLeft, Home, Mail, MapPin, MessageSquare, Pencil, Phone, RefreshCw,
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { BlueBadge } from '../components/BlueBadge';
+import { OwnerRoomStats } from '../components/OwnerRoomStats';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
@@ -143,18 +144,7 @@ export default function OwnerRoomsScreen() {
       <TouchableOpacity style={styles.iconButton} onPress={load}><RefreshCw size={17} color="#2563EB" /></TouchableOpacity>
     </View>
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.retry} onPress={load}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.roomStats}>
-        {[
-          { label: 'Kamar Kosong', count: vacantRoomCount },
-          { label: 'Kamar Terisi', count: occupiedRoomCount },
-          { label: 'Total Kamar', count: registeredRoomCount },
-        ].map((item) => (
-          <View key={item.label} style={[styles.roomStatCard, item.label === 'Total Kamar' && styles.totalRoomCard]}>
-            <Text style={styles.roomStatLabel}>{item.label}</Text>
-            <Text style={styles.roomStatCount}>{item.count}</Text>
-          </View>
-        ))}
-      </View>
+      <OwnerRoomStats occupiedCount={occupiedRoomCount} />
       <View style={styles.searchBox}>
         <Search size={17} color="#64748B" />
         <TextInput
