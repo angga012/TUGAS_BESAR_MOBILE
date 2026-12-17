@@ -29,7 +29,6 @@ export function useKostDashboard() {
       const previous = await readOfflineCache<DashboardData>(cacheKey);
       if (previous) {
         setData(previous.data);
-        setIsOffline(true);
         setOfflineSavedAt(previous.savedAt);
         setIsLoading(false);
       }

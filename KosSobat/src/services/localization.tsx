@@ -37,7 +37,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   'Mengambil data kamar, tagihan sewa, dan pengumuman dari server': 'Loading room details, rent bills, and announcements from the server',
   'Gagal Mengambil Data': 'Failed to Load Data',
   'Coba Lagi': 'Try Again',
-  'Tanpa koneksi internet — menampilkan data terakhir tersimpan': 'No internet connection — showing the most recently saved data',
+  'Tidak dapat menghubungi server — menampilkan data terakhir tersimpan': 'Unable to reach the server — showing the most recently saved data',
   'Selamat datang': 'Welcome',
   'Penghuni Kamar': 'Resident of Room',
   'Data kamar belum tersedia': 'Room details are not available',
