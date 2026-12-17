@@ -36,6 +36,16 @@ const FETCH_TIMEOUT_MS = 12000;
 
 type SeenListener = (userId: string, seenAt: number) => void;
 const seenListeners = new Set<SeenListener>();
+const realtimeInvoiceUpdatedAt = new Map<string, string>();
+const realtimeAnnouncementUpdatedAt = new Map<string, string>();
+
+export function recordRealtimeInvoiceUpdate(invoiceId: string) {
+  if (invoiceId) realtimeInvoiceUpdatedAt.set(invoiceId, new Date().toISOString());
+}
+
+export function recordRealtimeAnnouncementUpdate(announcementId: string) {
+  if (announcementId) realtimeAnnouncementUpdatedAt.set(announcementId, new Date().toISOString());
+}
 
 export function subscribeNotificationsSeen(listener: SeenListener): () => void {
   seenListeners.add(listener);
@@ -268,12 +278,26 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     .order('created_at', { ascending: false })
     .limit(20);
 
-  const invoicesPromise = supabase
-    .from('invoices')
-    .select('id, period, total, status, created_at')
-    .eq('resident_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(10);
+  const buildInvoiceQuery = (columns: string, orderByColumn: string) =>
+    supabase
+      .from('invoices')
+      .select(columns)
+      .eq('resident_id', userId)
+      .order(orderByColumn, { ascending: false })
+      .limit(10);
+
+  const invoicesPromise = (async () => {
+    const primary = await buildInvoiceQuery(
+      'id, period, total, status, created_at, updated_at',
+      'updated_at',
+    );
+    if (!primary.error) return primary;
+    const msg = primary.error.message?.toLowerCase() ?? '';
+    if (primary.error.code === '42703' || msg.includes('updated_at')) {
+      return buildInvoiceQuery('id, period, total, status, created_at', 'created_at');
+    }
+    return primary;
+  })();
 
   const [announcementResult, reportsResult, remindersResult, invoicesResult] = await withTimeout(Promise.all([
     announcementsPromise,
@@ -299,15 +323,18 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     manager_note: string | null;
   };
 
-  const announcementItems: ResidentNotificationItem[] = ((announcementResult.data ?? []) as unknown as AnnouncementRow[]).map((item) => ({
-    id: 'announcement-' + item.id + '-' + (item.updated_at || item.published_at),
-    kind: 'pengumuman',
-    category: item.category,
-    title: item.title,
-    content: item.content,
-    created_at: item.updated_at || item.published_at,
-    manager_note: item.manager_note,
-  }));
+  const announcementItems: ResidentNotificationItem[] = ((announcementResult.data ?? []) as unknown as AnnouncementRow[]).map((item) => {
+    const eventTime = realtimeAnnouncementUpdatedAt.get(item.id) || item.updated_at || item.published_at;
+    return {
+      id: 'announcement-' + item.id + '-' + eventTime,
+      kind: 'pengumuman',
+      category: item.category,
+      title: item.title,
+      content: item.content,
+      created_at: eventTime,
+      manager_note: item.manager_note,
+    };
+  });
 
   type ReportRow = {
     id: string;
@@ -340,15 +367,31 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     route: '/payment',
   }));
 
-  const invoiceItems: ResidentNotificationItem[] = (invoicesResult.data ?? []).map((invoice) => ({
-    id: 'invoice-' + invoice.id,
-    kind: 'tagihan',
-    category: 'tagihan',
-    title: `Tagihan ${invoice.period}`,
-    content: `Tagihan sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} (${invoice.status === 'paid' ? 'Lunas' : invoice.status === 'pending' ? 'Menunggu verifikasi' : 'Belum dibayar'}).`,
-    created_at: invoice.created_at,
-    route: '/payment',
-  }));
+  type InvoiceRow = {
+    id: string;
+    period: string;
+    total: number;
+    status: string;
+    created_at: string;
+    updated_at?: string | null;
+  };
+
+  const invoiceItems: ResidentNotificationItem[] = ((invoicesResult.data ?? []) as unknown as InvoiceRow[]).map((invoice) => {
+    const eventTime = realtimeInvoiceUpdatedAt.get(invoice.id) || invoice.updated_at || invoice.created_at;
+    const isPaid = invoice.status === 'paid';
+    const isPending = invoice.status === 'pending';
+    return {
+      id: 'invoice-' + invoice.id + '-' + invoice.status + '-' + eventTime,
+      kind: 'tagihan',
+      category: 'tagihan',
+      title: isPaid ? `Pembayaran Dikonfirmasi: ${invoice.period}` : `Tagihan ${invoice.period}`,
+      content: isPaid
+        ? `Pembayaran sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} telah dikonfirmasi lunas oleh pemilik kos.`
+        : `Tagihan sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} (${isPending ? 'Menunggu verifikasi' : 'Belum dibayar'}).`,
+      created_at: eventTime,
+      route: '/payment',
+    };
+  });
 
   const residentItems = [
     ...announcementItems,
