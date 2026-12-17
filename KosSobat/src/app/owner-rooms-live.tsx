@@ -7,6 +7,7 @@ import { OwnerRoomStats } from '../components/OwnerRoomStats';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
+import { isRoomOccupied } from '../services/roomAssignment';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 
 type Resident = {
@@ -96,6 +97,10 @@ export default function OwnerRoomsScreen() {
       setAssignmentError(`Nomor lantai harus antara 1 dan ${registeredFloorCount}.`);
       return;
     }
+    if (isRoomOccupied(residents, room, floor, editingResident.id)) {
+      setAssignmentError(`Kamar ${room} lantai ${floor} sudah ditempati. Pilih kamar lain.`);
+      return;
+    }
 
     setIsSavingAssignment(true);
     setAssignmentError(null);
@@ -133,7 +138,11 @@ export default function OwnerRoomsScreen() {
     resident.institution ?? '',
     resident.origin_address ?? '',
   ].join(' ').toLocaleLowerCase().includes(normalizedSearch));
-  const occupiedRoomCount = residents.length;
+  const occupiedRoomCount = new Set(
+    residents
+      .filter((resident) => resident.room && resident.floor)
+      .map((resident) => `${resident.floor}:${resident.room}`),
+  ).size;
   const vacantRoomCount = Math.max(registeredRoomCount - occupiedRoomCount, 0);
 
   return <SafeAreaView style={styles.safe}>
