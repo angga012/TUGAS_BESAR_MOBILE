@@ -191,6 +191,8 @@ create table if not exists public.announcements (
 );
 alter table public.announcements add column if not exists created_by uuid references auth.users(id) on delete set null;
 alter table public.announcements alter column created_by set default auth.uid();
+alter table public.announcements add column if not exists updated_at timestamptz not null default now();
+update public.announcements set updated_at = coalesce(published_at, now()) where updated_at is null;
 
 create table if not exists public.payment_confirmations (
   id uuid primary key default gen_random_uuid(),
@@ -728,6 +730,19 @@ create policy "Residents can read their own maintenance reports"
   on public.maintenance_reports for select to authenticated
   using (resident_id = (select auth.uid()));
 
+drop policy if exists "Residents can read property maintenance reports" on public.maintenance_reports;
+create policy "Residents can read property maintenance reports"
+  on public.maintenance_reports for select to authenticated
+  using (
+    resident_id = (select auth.uid())
+    or exists (
+      select 1 from public.users
+      where users.id = (select auth.uid())
+        and users.role = 'penghuni'
+        and users.property_id = maintenance_reports.property_id
+    )
+  );
+
 drop policy if exists "Owners can read maintenance reports for their property" on public.maintenance_reports;
 create policy "Owners can read maintenance reports for their property"
   on public.maintenance_reports for select to authenticated
@@ -1071,3 +1086,55 @@ create policy "Residents clean up unlinked payment proofs"
         and confirmation.resident_id = (select auth.uid())
     )
   );
+
+create or replace function public.touch_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists touch_maintenance_reports_updated_at on public.maintenance_reports;
+create trigger touch_maintenance_reports_updated_at
+  before update on public.maintenance_reports
+  for each row
+  execute function public.touch_updated_at();
+
+drop trigger if exists touch_announcements_updated_at on public.announcements;
+create trigger touch_announcements_updated_at
+  before update on public.announcements
+  for each row
+  execute function public.touch_updated_at();
+
+do $$
+declare
+  target_table text;
+  realtime_tables text[] := array[
+    'announcements',
+    'maintenance_reports',
+    'invoices',
+    'payment_confirmations',
+    'chat_messages'
+  ];
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    return;
+  end if;
+
+  foreach target_table in array realtime_tables
+  loop
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = target_table
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', target_table);
+    end if;
+  end loop;
+end;
+$$;

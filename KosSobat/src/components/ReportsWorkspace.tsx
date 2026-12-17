@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { ArrowLeft, Camera, CheckCircle2, ClipboardList, Clock3, ImagePlus, RefreshCw, Search, Send, Trash2, Wrench, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TextInput, TouchableOpacity } from './typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
@@ -96,8 +96,8 @@ export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selec
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const supabase = getSupabase();
@@ -138,7 +138,7 @@ export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selec
       if (selectedReportId) {
         query = query.eq('id', selectedReportId);
       } else if (role === 'penghuni') {
-        query = query.neq('resident_id', auth.user.id);
+        query = query.eq('resident_id', auth.user.id);
       }
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
@@ -161,14 +161,42 @@ export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selec
         setResidentNames({});
       }
     } catch (loadError) {
-      setReports([]);
-      setError(reportErrorMessage(loadError));
+      if (!silent) {
+        setReports([]);
+        setError(reportErrorMessage(loadError));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [role, selectedReportId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const channel = typeof supabase.channel === 'function'
+      ? supabase
+        .channel(`realtime-reports-${channelId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_reports' }, () => {
+          void load(true);
+        })
+        .subscribe()
+      : null;
+
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void load(true);
+      }
+    }, 5000);
+
+    return () => {
+      if (channel && typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel);
+      }
+      clearInterval(pollTimer);
+    };
+  }, [load]);
 
   const pickPhoto = async () => {
     try {
@@ -348,7 +376,7 @@ export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selec
     <View style={styles.header}>
       <TouchableOpacity style={styles.icon} onPress={back} accessibilityRole="button" accessibilityLabel="Kembali"><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
       <View style={styles.headerTitle}><Text style={styles.heading}>{selectedReportId ? 'Detail Laporan' : 'Laporan Penghuni'}</Text><Text style={styles.muted}>{selectedReportId ? 'Detail laporan kerusakan' : role === 'pemilik' ? 'Laporan untuk properti Anda' : 'Laporan kerusakan ke pemilik kos'}</Text></View>
-      <TouchableOpacity style={styles.icon} onPress={load} accessibilityRole="button" accessibilityLabel="Muat ulang"><RefreshCw size={18} color="#2563EB" /></TouchableOpacity>
+      <TouchableOpacity style={styles.icon} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Muat ulang"><RefreshCw size={18} color="#2563EB" /></TouchableOpacity>
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       {role === 'penghuni' && !selectedReportId ? <View style={styles.form}>
@@ -423,7 +451,7 @@ export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selec
         </View>
       </View> : null}
       <Text style={styles.sectionTitle}>{selectedReportId ? 'Detail laporan' : role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'}{error ? '' : ' (' + filteredReports.length + ')'}</Text>
-      {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>{selectedReportId ? 'Laporan tidak ditemukan' : 'Belum ada laporan'}</Text><Text style={styles.muted}>{selectedReportId ? 'Laporan ini mungkin sudah dihapus atau tidak tersedia.' : role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : filteredReports.length === 0 ? <View style={styles.state}><Search size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Laporan tidak ditemukan</Text><Text style={styles.muted}>Coba kata kunci atau kategori lain.</Text></View> : filteredReports.map((report) => <View style={styles.card} key={report.id}>
+      {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={() => void load()}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>{selectedReportId ? 'Laporan tidak ditemukan' : 'Belum ada laporan'}</Text><Text style={styles.muted}>{selectedReportId ? 'Laporan ini mungkin sudah dihapus atau tidak tersedia.' : role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : filteredReports.length === 0 ? <View style={styles.state}><Search size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Laporan tidak ditemukan</Text><Text style={styles.muted}>Coba kata kunci atau kategori lain.</Text></View> : filteredReports.map((report) => <View style={styles.card} key={report.id}>
         <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' | ' : ''}{formatLocalizedDate(report.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
         <Text style={styles.description}>{report.description}</Text>
         {report.attachmentUrl ? (

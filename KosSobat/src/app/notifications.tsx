@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
 import {
-  AlertTriangle,
   ArrowLeft,
   Bell,
   BellRing,
@@ -80,12 +79,9 @@ export default function NotificationsScreen() {
                     style={[
                       styles.categoryIcon,
                       notice.kind === 'pembayaran' && styles.paymentIcon,
-                      notice.kind === 'pengingat' && styles.reminderIcon,
                     ]}>
                     {notice.kind === 'laporan' ? (
                       <ClipboardList size={18} color="#DC2626" />
-                    ) : notice.kind === 'pengingat' ? (
-                      <AlertTriangle size={18} color="#B45309" />
                     ) : (
                       <Receipt size={18} color="#15803D" />
                     )}
@@ -94,14 +90,9 @@ export default function NotificationsScreen() {
                     <Text
                       style={[
                         styles.category,
-                        notice.kind === 'pengingat' && { color: '#B45309' },
                         notice.kind === 'pembayaran' && { color: '#15803D' },
                       ]}>
-                      {notice.kind === 'laporan'
-                        ? 'LAPORAN PENGHUNI'
-                        : notice.kind === 'pengingat'
-                          ? 'BELUM BAYAR BULAN INI'
-                          : 'PEMBAYARAN PENGHUNI'}
+                      {notice.kind === 'laporan' ? 'LAPORAN PENGHUNI' : 'PEMBAYARAN PENGHUNI'}
                     </Text>
                     <Text style={styles.date}>
                       {formatLocalizedDate(notice.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}

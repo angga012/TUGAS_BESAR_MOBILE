@@ -1,16 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSupabase } from './supabase';
 import { isAllowedOwnerEmail } from './supabaseAuth';
-import {
-  findUnpaidResidentsForMonth,
-  getCurrentMonthContext,
-  type ReminderInvoice,
-  type ReminderResident,
-} from './paymentReminder';
 
 export type OwnerNotice = {
   id: string;
-  kind: 'laporan' | 'pembayaran' | 'pengingat';
+  kind: 'laporan' | 'pembayaran';
   title: string;
   content: string;
   created_at: string;
@@ -40,6 +34,16 @@ export type NotificationFeedResult = {
 const LAST_SEEN_KEY_PREFIX = 'kossobat:notifications:last-seen:';
 const FETCH_TIMEOUT_MS = 12000;
 
+type SeenListener = (userId: string, seenAt: number) => void;
+const seenListeners = new Set<SeenListener>();
+
+export function subscribeNotificationsSeen(listener: SeenListener): () => void {
+  seenListeners.add(listener);
+  return () => {
+    seenListeners.delete(listener);
+  };
+}
+
 async function withTimeout<T>(promise: PromiseLike<T>, ms = FETCH_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -66,8 +70,12 @@ export async function getLastSeenNotificationAt(userId: string): Promise<number>
 
 export async function markNotificationsAsSeen(userId: string, timestamp: number): Promise<void> {
   try {
-    const safeTimestamp = Math.max(timestamp, Date.now());
-    await AsyncStorage.setItem(`${LAST_SEEN_KEY_PREFIX}${userId}`, String(safeTimestamp));
+    const current = await getLastSeenNotificationAt(userId);
+    const next = Math.max(current, Number.isFinite(timestamp) && timestamp > 0 ? timestamp : 0);
+    await AsyncStorage.setItem(`${LAST_SEEN_KEY_PREFIX}${userId}`, String(next));
+    for (const listener of seenListeners) {
+      listener(userId, next);
+    }
   } catch {
     // Ignore storage write errors
   }
@@ -127,11 +135,11 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
 
     const { data: residents, error: residentsError } = await supabase
       .from('resident_details')
-      .select('id, full_name, room')
+      .select('id, full_name')
       .eq('property_id', propertyId);
     if (residentsError) throw residentsError;
 
-    const residentList = (residents ?? []) as ReminderResident[];
+    const residentList = (residents ?? []) as { id: string; full_name: string }[];
     const names = Object.fromEntries(residentList.map((resident) => [resident.id, resident.full_name]));
     const residentIds = Object.keys(names);
     if (!residentIds.length) {
@@ -147,14 +155,14 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
         .limit(30),
       supabase
         .from('invoices')
-        .select('id, resident_id, period, total, due_date, status')
+        .select('id, period')
         .in('resident_id', residentIds)
         .limit(100),
     ]));
     if (reportsResult.error) throw reportsResult.error;
     if (invoicesResult.error) throw invoicesResult.error;
 
-    const invoices = (invoicesResult.data ?? []) as ReminderInvoice[];
+    const invoices = (invoicesResult.data ?? []) as { id: string; period: string }[];
     const invoiceIds = invoices.map((invoice) => invoice.id);
     const confirmationsResult = invoiceIds.length
       ? await withTimeout(
@@ -167,24 +175,6 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
       )
       : { data: [], error: null };
     if (confirmationsResult.error) throw confirmationsResult.error;
-
-    const pendingIds = new Set((confirmationsResult.data ?? []).map((item) => item.invoice_id));
-    const { monthLabel } = getCurrentMonthContext();
-    const reminderTimestamp = new Date().toISOString();
-    const reminderNotices: OwnerNotice[] = findUnpaidResidentsForMonth(
-      residentList,
-      invoices,
-      pendingIds,
-    ).map((item) => ({
-      id: 'reminder-' + item.resident.id,
-      kind: 'pengingat',
-      title: `Pengingat tagihan: ${item.resident.full_name}${item.resident.room ? ` (Kamar ${item.resident.room})` : ''}`,
-      content: item.status === 'belum_ditagih'
-        ? `Belum dibuatkan tagihan bulan ${monthLabel}. Ketuk untuk menerbitkan tagihan.`
-        : `Tagihan bulan ${item.period || monthLabel} belum dibayar. Ketuk untuk mengingatkan penghuni.`,
-      created_at: reminderTimestamp,
-      route: '/owner-payments',
-    }));
 
     const periods = Object.fromEntries(invoices.map((invoice) => [invoice.id, invoice.period]));
     const reportNotices: OwnerNotice[] = (reportsResult.data ?? []).map((report) => ({
@@ -204,22 +194,24 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
       route: '/owner-payments',
     }));
 
-    const sortedEvents = [...reportNotices, ...paymentNotices].sort(
+    const ownerNotices = [...reportNotices, ...paymentNotices].sort(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     );
-    const ownerNotices = [...reminderNotices, ...sortedEvents];
-    const latestTimestamp = sortedEvents.reduce((max, item) => Math.max(max, Date.parse(item.created_at) || 0), 0);
+    const latestTimestamp = ownerNotices.reduce(
+      (max, item) => Math.max(max, Date.parse(item.created_at) || 0),
+      0,
+    );
 
     return { userId, isOwner: true, ownerNotices, residentItems: [], latestTimestamp };
   }
 
   const propertyId = profile?.property_id ?? null;
 
-  const buildAnnouncementQuery = (columns: string) => {
+  const buildAnnouncementQuery = (columns: string, orderBy: string) => {
     const baseQuery = supabase
       .from('announcements')
       .select(columns)
-      .order('published_at', { ascending: false })
+      .order(orderBy, { ascending: false })
       .limit(20);
     return propertyId
       ? baseQuery.or('property_id.is.null,property_id.eq.' + propertyId)
@@ -229,25 +221,43 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
   const announcementsPromise = (async () => {
     const primary = await buildAnnouncementQuery(
       'id, category, title, content, published_at, updated_at, manager_note',
+      'updated_at',
     );
     if (!primary.error) return primary;
     const msg = primary.error.message?.toLowerCase() ?? '';
     if (primary.error.code === '42703' || msg.includes('updated_at')) {
       return buildAnnouncementQuery(
         'id, category, title, content, published_at, manager_note',
+        'published_at',
       );
     }
     return primary;
   })();
 
-  const reportsPromise = propertyId
-    ? supabase
+  const buildReportsQuery = (columns: string, orderBy: string) =>
+    supabase
       .from('maintenance_reports')
-      .select('id, resident_id, title, description, status, created_at')
-      .eq('property_id', propertyId)
-      .neq('resident_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(20)
+      .select(columns)
+      .eq('property_id', propertyId!)
+      .order(orderBy, { ascending: false })
+      .limit(30);
+
+  const reportsPromise = propertyId
+    ? (async () => {
+      const primary = await buildReportsQuery(
+        'id, resident_id, title, description, status, created_at, updated_at',
+        'updated_at',
+      );
+      if (!primary.error) return primary;
+      const msg = primary.error.message?.toLowerCase() ?? '';
+      if (primary.error.code === '42703' || msg.includes('updated_at')) {
+        return buildReportsQuery(
+          'id, resident_id, title, description, status, created_at',
+          'created_at',
+        );
+      }
+      return primary;
+    })()
     : Promise.resolve({ data: [], error: null });
 
   const remindersPromise = supabase
@@ -309,18 +319,16 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     updated_at?: string | null;
   };
 
-  const reportItems: ResidentNotificationItem[] = ((reportsResult.data ?? []) as unknown as ReportRow[])
-    .filter((report) => !(report.status === 'baru' && report.resident_id === userId))
-    .map((report) => ({
-      id: 'report-' + report.id + '-' + report.status,
-      kind: 'laporan',
-      category: 'laporan',
-      title: 'Laporan kerusakan: ' + report.title,
-      content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
-      created_at: report.updated_at || report.created_at,
-      reportId: report.id,
-      route: '/complaint',
-    }));
+  const reportItems: ResidentNotificationItem[] = ((reportsResult.data ?? []) as unknown as ReportRow[]).map((report) => ({
+    id: 'report-' + report.id + '-' + report.status,
+    kind: 'laporan',
+    category: 'laporan',
+    title: 'Laporan kerusakan: ' + report.title,
+    content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
+    created_at: report.updated_at || report.created_at,
+    reportId: report.id,
+    route: '/complaint',
+  }));
 
   const reminderItems: ResidentNotificationItem[] = (remindersResult.data ?? []).map((reminder) => ({
     id: 'reminder-' + reminder.id,

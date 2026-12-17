@@ -6,6 +6,7 @@ import {
   fetchNotificationFeed,
   getLastSeenNotificationAt,
   markNotificationsAsSeen,
+  subscribeNotificationsSeen,
   type NotificationFeedResult,
   type OwnerNotice,
   type ResidentNotificationItem,
@@ -18,6 +19,12 @@ type UseNotificationFeedOptions = {
   markSeenOnFocus?: boolean;
 };
 
+function getFeedTimestamps(feed: NotificationFeedResult): string[] {
+  return feed.isOwner
+    ? feed.ownerNotices.map((item) => item.created_at)
+    : feed.residentItems.map((item) => item.created_at);
+}
+
 export function useNotificationFeed({ markSeenOnFocus = false }: UseNotificationFeedOptions = {}) {
   const [isOwner, setIsOwner] = useState(cachedNotificationFeed?.isOwner ?? false);
   const [ownerNotices, setOwnerNotices] = useState<OwnerNotice[]>(cachedNotificationFeed?.ownerNotices ?? []);
@@ -28,6 +35,15 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
   const userIdRef = useRef<string | null>(cachedNotificationFeed?.userId ?? null);
   const latestTimestampRef = useRef(cachedNotificationFeed?.latestTimestamp ?? 0);
   const isFetchingRef = useRef(false);
+  const pendingRefetchRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const syncUnreadState = useCallback(async (
     userId: string,
@@ -36,70 +52,100 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
   ) => {
     if (markSeenOnFocus) {
       await markNotificationsAsSeen(userId, latestTimestamp);
-      setUnreadCount(0);
+      if (isMountedRef.current) setUnreadCount(0);
       return;
     }
     const lastSeenAt = await getLastSeenNotificationAt(userId);
-    setUnreadCount(countUnreadNotifications(timestamps, lastSeenAt));
+    if (isMountedRef.current) {
+      setUnreadCount(countUnreadNotifications(timestamps, lastSeenAt));
+    }
   }, [markSeenOnFocus]);
 
   const loadNotifications = useCallback(async (silent = false) => {
-    if (isFetchingRef.current) return;
+    if (isFetchingRef.current) {
+      pendingRefetchRef.current = true;
+      return;
+    }
     isFetchingRef.current = true;
-    const hasCachedData = cachedNotificationFeed !== null;
-    if (!silent && !hasCachedData) setIsLoading(true);
-    setError(null);
+    let currentSilent = silent;
     try {
-      const feed = await fetchNotificationFeed();
-      cachedNotificationFeed = feed;
-      userIdRef.current = feed.userId;
-      latestTimestampRef.current = feed.latestTimestamp;
-      setIsOwner(feed.isOwner);
-      setOwnerNotices(feed.ownerNotices);
-      setResidentItems(feed.residentItems);
+      do {
+        pendingRefetchRef.current = false;
+        const hasCachedData = cachedNotificationFeed !== null;
+        if (!currentSilent && !hasCachedData && isMountedRef.current) setIsLoading(true);
+        if (isMountedRef.current) setError(null);
+        try {
+          const feed = await fetchNotificationFeed();
+          const switchedUser = userIdRef.current !== null && userIdRef.current !== feed.userId;
+          cachedNotificationFeed = feed;
+          userIdRef.current = feed.userId;
+          latestTimestampRef.current = feed.latestTimestamp;
 
-      const timestamps = feed.isOwner
-        ? feed.ownerNotices.filter((item) => item.kind !== 'pengingat').map((item) => item.created_at)
-        : feed.residentItems.map((item) => item.created_at);
+          if (isMountedRef.current) {
+            setIsOwner(feed.isOwner);
+            setOwnerNotices(feed.ownerNotices);
+            setResidentItems(feed.residentItems);
+            if (switchedUser) setUnreadCount(0);
+          }
 
-      await syncUnreadState(feed.userId, timestamps, feed.latestTimestamp);
-    } catch (loadError) {
-      if (!hasCachedData) {
-        setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
-      }
+          await syncUnreadState(feed.userId, getFeedTimestamps(feed), feed.latestTimestamp);
+        } catch (loadError) {
+          if (!hasCachedData && isMountedRef.current) {
+            setError(loadError instanceof Error ? loadError.message : 'Notifikasi gagal dimuat.');
+          }
+        } finally {
+          if (isMountedRef.current) setIsLoading(false);
+        }
+        currentSilent = true;
+      } while (pendingRefetchRef.current && isMountedRef.current);
     } finally {
+      pendingRefetchRef.current = false;
       isFetchingRef.current = false;
-      setIsLoading(false);
     }
   }, [syncUnreadState]);
 
   useFocusEffect(
     useCallback(() => {
+      if (markSeenOnFocus && userIdRef.current && latestTimestampRef.current > 0) {
+        void markNotificationsAsSeen(userIdRef.current, latestTimestampRef.current);
+        setUnreadCount(0);
+      }
       void loadNotifications(false);
-    }, [loadNotifications]),
+    }, [loadNotifications, markSeenOnFocus]),
   );
 
   useEffect(() => {
+    const unsubscribeSeen = subscribeNotificationsSeen((seenUserId, seenAt) => {
+      if (!isMountedRef.current || seenUserId !== userIdRef.current) return;
+      if (cachedNotificationFeed && cachedNotificationFeed.userId === seenUserId) {
+        setUnreadCount(countUnreadNotifications(getFeedTimestamps(cachedNotificationFeed), seenAt));
+      } else {
+        setUnreadCount(0);
+      }
+    });
+
     const supabase = getSupabase();
     const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const channel = supabase
-      .channel(`realtime-notifications-${channelId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
-        void loadNotifications(true);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_reports' }, () => {
-        void loadNotifications(true);
-      })
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => {
-        void loadNotifications(true);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
-        void loadNotifications(true);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
-        void loadNotifications(true);
-      })
-      .subscribe();
+    const channel = typeof supabase.channel === 'function'
+      ? supabase
+        .channel(`realtime-notifications-${channelId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+          void loadNotifications(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_reports' }, () => {
+          void loadNotifications(true);
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => {
+          void loadNotifications(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
+          void loadNotifications(true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
+          void loadNotifications(true);
+        })
+        .subscribe()
+      : null;
 
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -111,19 +157,34 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
       if (AppState.currentState === 'active') {
         void loadNotifications(true);
       }
-    }, 30000);
+    }, 5000);
 
-    const { data: authSub } = getSupabase().auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        cachedNotificationFeed = null;
-      }
-    });
+    const authListenerResult = typeof supabase.auth.onAuthStateChange === 'function'
+      ? supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT') {
+          cachedNotificationFeed = null;
+          userIdRef.current = null;
+          latestTimestampRef.current = 0;
+          if (isMountedRef.current) {
+            setOwnerNotices([]);
+            setResidentItems([]);
+            setUnreadCount(0);
+          }
+        } else if (event === 'SIGNED_IN' && session?.user?.id !== userIdRef.current) {
+          cachedNotificationFeed = null;
+          void loadNotifications(false);
+        }
+      })
+      : null;
 
     return () => {
-      void supabase.removeChannel(channel);
+      unsubscribeSeen();
+      if (channel && typeof supabase.removeChannel === 'function') {
+        void supabase.removeChannel(channel);
+      }
       appStateSub.remove();
       clearInterval(pollTimer);
-      authSub.subscription.unsubscribe();
+      authListenerResult?.data.subscription.unsubscribe();
     };
   }, [loadNotifications]);
 
