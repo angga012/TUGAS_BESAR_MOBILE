@@ -19,7 +19,7 @@ import {
 import { formatLocalizedDate, translateText, useLanguage, useLocalizedAlert } from '../services/localization';
 
 type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
-type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string; updated_at: string };
+type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string; updated_at?: string | null };
 type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string; proof_path: string | null; proofUrl?: string | null };
 
 export default function OwnerPaymentsScreen() {
@@ -87,12 +87,24 @@ export default function OwnerPaymentsScreen() {
         return;
       }
 
-      const { data: invoiceRows, error: invoiceError } = await supabase.from('invoices')
+      const invoiceQuery = () => supabase.from('invoices')
         .select('id, resident_id, period, total, due_date, status, description, created_at, updated_at')
-        .in('resident_id', residentIds)
+        .in('resident_id', residentIds);
+      const latestInvoices = await invoiceQuery()
         .order('updated_at', { ascending: false })
         .order('created_at', { ascending: false });
-      if (invoiceError) throw invoiceError;
+      let invoiceRows: unknown[] | null = latestInvoices.data;
+      if (latestInvoices.error) {
+        const missingUpdatedAt = latestInvoices.error.code === '42703'
+          && latestInvoices.error.message.toLowerCase().includes('updated_at');
+        if (!missingUpdatedAt) throw latestInvoices.error;
+        const fallbackInvoices = await supabase.from('invoices')
+          .select('id, resident_id, period, total, due_date, status, description, created_at')
+          .in('resident_id', residentIds)
+          .order('created_at', { ascending: false });
+        if (fallbackInvoices.error) throw fallbackInvoices.error;
+        invoiceRows = fallbackInvoices.data;
+      }
       const invoiceList = sortInvoicesByLatestActivity((invoiceRows ?? []) as Invoice[]);
       setInvoices(invoiceList);
       const invoiceIds = invoiceList.map((invoice) => invoice.id);
