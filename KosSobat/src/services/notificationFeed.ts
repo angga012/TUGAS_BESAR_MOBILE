@@ -187,24 +187,37 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
 
   const propertyId = profile?.property_id ?? null;
 
-  let announcementQuery = supabase
-    .from('announcements')
-    .select('id, category, title, content, published_at, manager_note')
-    .order('published_at', { ascending: false })
-    .limit(20);
-  if (propertyId) {
-    announcementQuery = announcementQuery.or('property_id.is.null,property_id.eq.' + propertyId);
-  } else {
-    announcementQuery = announcementQuery.is('property_id', null);
-  }
+  const buildAnnouncementQuery = (columns: string) => {
+    const baseQuery = supabase
+      .from('announcements')
+      .select(columns)
+      .order('published_at', { ascending: false })
+      .limit(20);
+    return propertyId
+      ? baseQuery.or('property_id.is.null,property_id.eq.' + propertyId)
+      : baseQuery.is('property_id', null);
+  };
+
+  const announcementsPromise = (async () => {
+    const primary = await buildAnnouncementQuery(
+      'id, category, title, content, published_at, updated_at, manager_note',
+    );
+    if (!primary.error) return primary;
+    const msg = primary.error.message?.toLowerCase() ?? '';
+    if (primary.error.code === '42703' || msg.includes('updated_at')) {
+      return buildAnnouncementQuery(
+        'id, category, title, content, published_at, manager_note',
+      );
+    }
+    return primary;
+  })();
 
   const reportsPromise = propertyId
     ? supabase
         .from('maintenance_reports')
-        .select('id, title, description, status, created_at')
+        .select('id, resident_id, title, description, status, created_at, updated_at')
         .eq('property_id', propertyId)
-        .neq('resident_id', userId)
-        .order('created_at', { ascending: false })
+        .order('updated_at', { ascending: false })
         .limit(20)
     : Promise.resolve({ data: [], error: null });
 
@@ -224,7 +237,7 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     .limit(10);
 
   const [announcementResult, reportsResult, remindersResult, invoicesResult] = await Promise.all([
-    announcementQuery,
+    announcementsPromise,
     reportsPromise,
     remindersPromise,
     invoicesPromise,
@@ -237,25 +250,37 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
   const statusLabel = (status: 'baru' | 'diproses' | 'selesai') =>
     status === 'baru' ? 'Baru' : status === 'diproses' ? 'Sedang diproses' : 'Selesai';
 
-  const announcementItems: ResidentNotificationItem[] = (announcementResult.data ?? []).map((item) => ({
-    id: 'announcement-' + item.id,
+  type AnnouncementRow = {
+    id: string;
+    category: 'penting' | 'agenda' | 'info';
+    title: string;
+    content: string;
+    published_at: string;
+    updated_at?: string | null;
+    manager_note: string | null;
+  };
+
+  const announcementItems: ResidentNotificationItem[] = ((announcementResult.data ?? []) as unknown as AnnouncementRow[]).map((item) => ({
+    id: 'announcement-' + item.id + '-' + (item.updated_at || item.published_at),
     kind: 'pengumuman',
     category: item.category,
     title: item.title,
     content: item.content,
-    created_at: item.published_at,
+    created_at: item.updated_at || item.published_at,
     manager_note: item.manager_note,
   }));
 
-  const reportItems: ResidentNotificationItem[] = (reportsResult.data ?? []).map((report) => ({
-    id: 'report-' + report.id,
-    kind: 'laporan',
-    category: 'laporan',
-    title: 'Laporan kerusakan: ' + report.title,
-    content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
-    created_at: report.created_at,
-    route: '/complaint',
-  }));
+  const reportItems: ResidentNotificationItem[] = (reportsResult.data ?? [])
+    .filter((report) => !(report.status === 'baru' && report.resident_id === userId))
+    .map((report) => ({
+      id: 'report-' + report.id + '-' + report.status,
+      kind: 'laporan',
+      category: 'laporan',
+      title: 'Laporan kerusakan: ' + report.title,
+      content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
+      created_at: report.updated_at || report.created_at,
+      route: '/complaint',
+    }));
 
   const reminderItems: ResidentNotificationItem[] = (remindersResult.data ?? []).map((reminder) => ({
     id: 'reminder-' + reminder.id,
