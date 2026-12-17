@@ -14,29 +14,11 @@ create policy "Owners can update announcements in their property"
       select 1 from public.users
       where users.id = (select auth.uid()) and users.role = 'pemilik'
     )
-    and (
-      created_by = (select auth.uid())
-      or property_id is null
-      or exists (
-        select 1 from public.properties
-        where properties.id = announcements.property_id
-          and properties.owner_id = (select auth.uid())
-      )
-    )
   )
   with check (
     exists (
       select 1 from public.users
       where users.id = (select auth.uid()) and users.role = 'pemilik'
-    )
-    and (
-      created_by = (select auth.uid())
-      or property_id is null
-      or exists (
-        select 1 from public.properties
-        where properties.id = announcements.property_id
-          and properties.owner_id = (select auth.uid())
-      )
     )
   );
 
@@ -47,14 +29,5 @@ create policy "Owners can delete announcements in their property"
     exists (
       select 1 from public.users
       where users.id = (select auth.uid()) and users.role = 'pemilik'
-    )
-    and (
-      created_by = (select auth.uid())
-      or property_id is null
-      or exists (
-        select 1 from public.properties
-        where properties.id = announcements.property_id
-          and properties.owner_id = (select auth.uid())
-      )
     )
   );
