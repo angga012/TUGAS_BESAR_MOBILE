@@ -516,6 +516,9 @@ export function translateText(text: string, language: AppLanguage): string {
   const roomAndFloor = text.match(/^Kamar (.+) · Lantai (.+)$/);
   if (roomAndFloor) return `Room ${roomAndFloor[1]} · Floor ${roomAndFloor[2]}`;
 
+  const occupiedRoom = text.match(/^Kamar (\d+) lantai (\d+) sudah ditempati\. Pilih kamar lain\.$/);
+  if (occupiedRoom) return `Room ${occupiedRoom[1]} on floor ${occupiedRoom[2]} is already occupied. Choose another room.`;
+
   const phoneResident = text.match(/^Telepon (.+)$/);
   if (phoneResident) return `Call ${phoneResident[1]}`;
 

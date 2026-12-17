@@ -237,6 +237,7 @@ export default function AnnouncementsScreen() {
           title: cleanTitle,
           content: cleanContent,
           manager_note: cleanNote || null,
+          published_at: new Date().toISOString(),
         };
         const { data: updatedRows, error: updateError } = await supabase
           .from('announcements')

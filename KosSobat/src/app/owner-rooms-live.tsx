@@ -7,6 +7,7 @@ import { OwnerRoomStats } from '../components/OwnerRoomStats';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
+import { isRoomOccupied, parseRoomNumber } from '../services/roomAssignment';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 
 type Resident = {
@@ -81,19 +82,23 @@ export default function OwnerRoomsScreen() {
 
   const saveAssignment = async () => {
     if (!editingResident || !propertyId) return;
-    if (!/^\d+$/.test(editRoom) || !/^\d+$/.test(editFloor)) {
+    const room = parseRoomNumber(editRoom);
+    const floor = parseRoomNumber(editFloor);
+    if (room === null || floor === null) {
       setAssignmentError('Nomor kamar dan lantai harus berupa angka.');
       return;
     }
 
-    const room = Number(editRoom);
-    const floor = Number(editFloor);
     if (!Number.isSafeInteger(room) || room < 1 || room > registeredRoomCount) {
       setAssignmentError(`Nomor kamar harus antara 1 dan ${registeredRoomCount}.`);
       return;
     }
     if (!Number.isSafeInteger(floor) || floor < 1 || floor > registeredFloorCount) {
       setAssignmentError(`Nomor lantai harus antara 1 dan ${registeredFloorCount}.`);
+      return;
+    }
+    if (isRoomOccupied(residents, room, floor, editingResident.id)) {
+      setAssignmentError(`Kamar ${room} lantai ${floor} sudah ditempati. Pilih kamar lain.`);
       return;
     }
 
@@ -133,7 +138,11 @@ export default function OwnerRoomsScreen() {
     resident.institution ?? '',
     resident.origin_address ?? '',
   ].join(' ').toLocaleLowerCase().includes(normalizedSearch));
-  const occupiedRoomCount = residents.length;
+  const occupiedRoomCount = new Set(
+    residents
+      .filter((resident) => resident.room && resident.floor)
+      .map((resident) => `${resident.floor}:${resident.room}`),
+  ).size;
   const vacantRoomCount = Math.max(registeredRoomCount - occupiedRoomCount, 0);
 
   return <SafeAreaView style={styles.safe}>

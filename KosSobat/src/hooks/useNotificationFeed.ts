@@ -6,7 +6,7 @@ import {
   fetchNotificationFeed,
   getLastSeenNotificationAt,
   markNotificationsAsSeen,
-  recordAnnouncementRealtimeUpdate,
+  recordRealtimeInvoiceUpdate,
   subscribeNotificationsSeen,
   type NotificationFeedResult,
   type OwnerNotice,
@@ -130,17 +130,7 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
     const channel = typeof supabase.channel === 'function'
       ? supabase
         .channel(`realtime-notifications-${channelId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, (payload: {
-          eventType?: string;
-          commit_timestamp?: string;
-          new?: { id?: string; updated_at?: string | null };
-        }) => {
-          if (payload?.eventType === 'UPDATE' && payload?.new?.id) {
-            recordAnnouncementRealtimeUpdate(
-              payload.new.id,
-              payload.new.updated_at || payload.commit_timestamp,
-            );
-          }
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
           void loadNotifications(true);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_reports' }, () => {
@@ -149,7 +139,9 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, () => {
           void loadNotifications(true);
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, (payload) => {
+          const invoiceId = 'id' in payload.new ? payload.new.id : null;
+          if (typeof invoiceId === 'string') recordRealtimeInvoiceUpdate(invoiceId);
           void loadNotifications(true);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
@@ -181,14 +173,9 @@ export function useNotificationFeed({ markSeenOnFocus = false }: UseNotification
             setResidentItems([]);
             setUnreadCount(0);
           }
-        } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-          if (session?.access_token && typeof supabase.realtime?.setAuth === 'function') {
-            void supabase.realtime.setAuth(session.access_token);
-          }
-          if (event === 'SIGNED_IN' && session?.user?.id !== userIdRef.current) {
-            cachedNotificationFeed = null;
-            void loadNotifications(false);
-          }
+        } else if (event === 'SIGNED_IN' && session?.user?.id !== userIdRef.current) {
+          cachedNotificationFeed = null;
+          void loadNotifications(false);
         }
       })
       : null;

@@ -32,87 +32,20 @@ export type NotificationFeedResult = {
 };
 
 const LAST_SEEN_KEY_PREFIX = 'kossobat:notifications:last-seen:';
-const ANNOUNCEMENT_SNAPSHOTS_KEY_PREFIX = 'kossobat:announcements:snapshots:';
 const FETCH_TIMEOUT_MS = 12000;
-
-type AnnouncementSnapshot = {
-  signature: string;
-  effectiveTimestamp: string;
-};
-
-const announcementUpdateOverrides = new Map<string, string>();
-
-export function recordAnnouncementRealtimeUpdate(announcementId: string, timestamp?: string | null): void {
-  if (!announcementId) return;
-  const parsed = timestamp ? Date.parse(timestamp) : NaN;
-  const iso = Number.isFinite(parsed) ? new Date(parsed).toISOString() : new Date().toISOString();
-  const prev = announcementUpdateOverrides.get(announcementId);
-  if (!prev || Date.parse(iso) > Date.parse(prev)) {
-    announcementUpdateOverrides.set(announcementId, iso);
-  }
-}
-
-export function clearAnnouncementUpdateOverrides(): void {
-  announcementUpdateOverrides.clear();
-}
-
-async function resolveAnnouncementTimestamps(
-  userId: string,
-  rows: {
-    id: string;
-    category: 'penting' | 'agenda' | 'info';
-    title: string;
-    content: string;
-    published_at: string;
-    updated_at?: string | null;
-    manager_note: string | null;
-  }[],
-): Promise<Map<string, string>> {
-  const storageKey = `${ANNOUNCEMENT_SNAPSHOTS_KEY_PREFIX}${userId}`;
-  let previousSnapshots: Record<string, AnnouncementSnapshot> = {};
-  try {
-    const raw = await AsyncStorage.getItem(storageKey);
-    if (raw) {
-      previousSnapshots = JSON.parse(raw) as Record<string, AnnouncementSnapshot>;
-    }
-  } catch {
-    previousSnapshots = {};
-  }
-
-  const nextSnapshots: Record<string, AnnouncementSnapshot> = {};
-  const resolved = new Map<string, string>();
-  const hasPreviousSnapshots = Object.keys(previousSnapshots).length > 0;
-
-  for (const item of rows) {
-    const signature = `${item.category}|${item.title}|${item.content}|${item.manager_note ?? ''}`;
-    const dbTimestamp = item.updated_at || item.published_at;
-    const dbMs = Date.parse(dbTimestamp) || 0;
-    const overrideIso = announcementUpdateOverrides.get(item.id);
-    const overrideMs = overrideIso ? Date.parse(overrideIso) || 0 : 0;
-    const prev = previousSnapshots[item.id];
-    const prevMs = prev ? Date.parse(prev.effectiveTimestamp) || 0 : 0;
-
-    let effectiveMs = Math.max(dbMs, overrideMs, prevMs);
-    if (hasPreviousSnapshots && prev && prev.signature !== signature && dbMs <= prevMs && overrideMs <= prevMs) {
-      effectiveMs = Math.max(effectiveMs, Date.now());
-    }
-
-    const effectiveTimestamp = effectiveMs > 0 ? new Date(effectiveMs).toISOString() : dbTimestamp;
-    resolved.set(item.id, effectiveTimestamp);
-    nextSnapshots[item.id] = { signature, effectiveTimestamp };
-  }
-
-  try {
-    await AsyncStorage.setItem(storageKey, JSON.stringify(nextSnapshots));
-  } catch {
-    // Ignore storage write errors
-  }
-
-  return resolved;
-}
 
 type SeenListener = (userId: string, seenAt: number) => void;
 const seenListeners = new Set<SeenListener>();
+const realtimeInvoiceUpdatedAt = new Map<string, string>();
+const realtimeAnnouncementUpdatedAt = new Map<string, string>();
+
+export function recordRealtimeInvoiceUpdate(invoiceId: string) {
+  if (invoiceId) realtimeInvoiceUpdatedAt.set(invoiceId, new Date().toISOString());
+}
+
+export function recordRealtimeAnnouncementUpdate(announcementId: string) {
+  if (announcementId) realtimeAnnouncementUpdatedAt.set(announcementId, new Date().toISOString());
+}
 
 export function subscribeNotificationsSeen(listener: SeenListener): () => void {
   seenListeners.add(listener);
@@ -288,8 +221,7 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     const baseQuery = supabase
       .from('announcements')
       .select(columns)
-      .order(orderBy, { ascending: false, nullsFirst: false })
-      .order('published_at', { ascending: false })
+      .order(orderBy, { ascending: false })
       .limit(20);
     return propertyId
       ? baseQuery.or('property_id.is.null,property_id.eq.' + propertyId)
@@ -346,12 +278,26 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     .order('created_at', { ascending: false })
     .limit(20);
 
-  const invoicesPromise = supabase
-    .from('invoices')
-    .select('id, period, total, status, created_at')
-    .eq('resident_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(10);
+  const buildInvoiceQuery = (columns: string, orderByColumn: string) =>
+    supabase
+      .from('invoices')
+      .select(columns)
+      .eq('resident_id', userId)
+      .order(orderByColumn, { ascending: false })
+      .limit(10);
+
+  const invoicesPromise = (async () => {
+    const primary = await buildInvoiceQuery(
+      'id, period, total, status, created_at, updated_at',
+      'updated_at',
+    );
+    if (!primary.error) return primary;
+    const msg = primary.error.message?.toLowerCase() ?? '';
+    if (primary.error.code === '42703' || msg.includes('updated_at')) {
+      return buildInvoiceQuery('id, period, total, status, created_at', 'created_at');
+    }
+    return primary;
+  })();
 
   const [announcementResult, reportsResult, remindersResult, invoicesResult] = await withTimeout(Promise.all([
     announcementsPromise,
@@ -377,18 +323,15 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     manager_note: string | null;
   };
 
-  const announcementRows = (announcementResult.data ?? []) as unknown as AnnouncementRow[];
-  const resolvedAnnouncementTimestamps = await resolveAnnouncementTimestamps(userId, announcementRows);
-
-  const announcementItems: ResidentNotificationItem[] = announcementRows.map((item) => {
-    const effectiveTimestamp = resolvedAnnouncementTimestamps.get(item.id) || item.updated_at || item.published_at;
+  const announcementItems: ResidentNotificationItem[] = ((announcementResult.data ?? []) as unknown as AnnouncementRow[]).map((item) => {
+    const eventTime = realtimeAnnouncementUpdatedAt.get(item.id) || item.updated_at || item.published_at;
     return {
-      id: 'announcement-' + item.id + '-' + effectiveTimestamp,
+      id: 'announcement-' + item.id + '-' + eventTime,
       kind: 'pengumuman',
       category: item.category,
       title: item.title,
       content: item.content,
-      created_at: effectiveTimestamp,
+      created_at: eventTime,
       manager_note: item.manager_note,
     };
   });
@@ -424,15 +367,31 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
     route: '/payment',
   }));
 
-  const invoiceItems: ResidentNotificationItem[] = (invoicesResult.data ?? []).map((invoice) => ({
-    id: 'invoice-' + invoice.id,
-    kind: 'tagihan',
-    category: 'tagihan',
-    title: `Tagihan ${invoice.period}`,
-    content: `Tagihan sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} (${invoice.status === 'paid' ? 'Lunas' : invoice.status === 'pending' ? 'Menunggu verifikasi' : 'Belum dibayar'}).`,
-    created_at: invoice.created_at,
-    route: '/payment',
-  }));
+  type InvoiceRow = {
+    id: string;
+    period: string;
+    total: number;
+    status: string;
+    created_at: string;
+    updated_at?: string | null;
+  };
+
+  const invoiceItems: ResidentNotificationItem[] = ((invoicesResult.data ?? []) as unknown as InvoiceRow[]).map((invoice) => {
+    const eventTime = realtimeInvoiceUpdatedAt.get(invoice.id) || invoice.updated_at || invoice.created_at;
+    const isPaid = invoice.status === 'paid';
+    const isPending = invoice.status === 'pending';
+    return {
+      id: 'invoice-' + invoice.id + '-' + invoice.status + '-' + eventTime,
+      kind: 'tagihan',
+      category: 'tagihan',
+      title: isPaid ? `Pembayaran Dikonfirmasi: ${invoice.period}` : `Tagihan ${invoice.period}`,
+      content: isPaid
+        ? `Pembayaran sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} telah dikonfirmasi lunas oleh pemilik kos.`
+        : `Tagihan sebesar Rp ${Number(invoice.total || 0).toLocaleString('id-ID')} (${isPending ? 'Menunggu verifikasi' : 'Belum dibayar'}).`,
+      created_at: eventTime,
+      route: '/payment',
+    };
+  });
 
   const residentItems = [
     ...announcementItems,
