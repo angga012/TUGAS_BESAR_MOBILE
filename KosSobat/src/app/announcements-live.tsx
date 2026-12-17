@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, Plus, RefreshCw, Send, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Bell, CalendarDays, Info, Megaphone, Pencil, Plus, RefreshCw, Send, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TextInput, TouchableOpacity } from '../components/typography';
@@ -18,6 +18,45 @@ type Announcement = {
   property_id: string | null;
   created_by: string | null;
 };
+
+function isMissingCreatedByError(error: unknown) {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : '';
+  const message = 'message' in error && typeof error.message === 'string' ? error.message.toLowerCase() : '';
+  return code === '42703' || (message.includes('created_by') && message.includes('does not exist'));
+}
+
+const OWNER_ANNOUNCEMENT_TEMPLATES: {
+  label: string;
+  category: Announcement['category'];
+  title: string;
+  content: string;
+}[] = [
+    {
+      label: 'Tagihan & Sewa',
+      category: 'penting',
+      title: 'Pengingat Pembayaran Sewa Kos',
+      content: 'Mohon melakukan pembayaran sewa bulan ini sebelum tanggal jatuh tempo melalui menu Pembayaran di aplikasi KosSobat.',
+    },
+    {
+      label: 'Pemeliharaan',
+      category: 'penting',
+      title: 'Jadwal Pemeliharaan Fasilitas Kos',
+      content: 'Akan dilakukan pengecekan dan pemeliharaan rutin fasilitas air/listrik kos. Mohon penghuni dapat menyesuaikan aktivitas.',
+    },
+    {
+      label: 'Tata Tertib',
+      category: 'info',
+      title: 'Informasi Tata Tertib Kos',
+      content: 'Demi kenyamanan bersama, mohon menjaga kebersihan area bersama, parkir kendaraan dengan rapi, dan mematuhi jam malam.',
+    },
+    {
+      label: 'Agenda Kos',
+      category: 'agenda',
+      title: 'Agenda Kegiatan Warga Kos',
+      content: 'Akan diadakan kegiatan bersama warga kos. Mohon kehadiran seluruh penghuni sesuai jadwal yang tertera.',
+    },
+  ];
 
 function getErrorMessage(error: unknown, fallback: string) {
   if (error instanceof Error) return error.message;
@@ -43,9 +82,11 @@ export default function AnnouncementsScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createVisible, setCreateVisible] = useState(false);
+  const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementContent, setAnnouncementContent] = useState('');
+  const [announcementNote, setAnnouncementNote] = useState('');
   const [announcementCategory, setAnnouncementCategory] = useState<Announcement['category']>('info');
   const [deletingAnnouncementId, setDeletingAnnouncementId] = useState<string | null>(null);
   const [announcementPendingDelete, setAnnouncementPendingDelete] = useState<Announcement | null>(null);
@@ -87,22 +128,32 @@ export default function AnnouncementsScreen() {
         if (propertyError) throw propertyError;
         propertyId = property?.id ?? null;
       }
-      const residentRole = profile?.role === 'penghuni';
-      setCanPublish(ownerRole || (residentRole && Boolean(propertyId)));
-      setPublisherPropertyId(ownerRole || residentRole ? propertyId : null);
+      setCanPublish(ownerRole);
+      setPublisherPropertyId(ownerRole ? propertyId : null);
 
-      let announcementQuery = supabase
-        .from('announcements')
-        .select('id, category, title, content, published_at, manager_note, property_id, created_by')
-        .order('published_at', { ascending: false });
+      const buildAnnouncementQuery = (columns: string) => {
+        const baseQuery = supabase
+          .from('announcements')
+          .select(columns)
+          .order('published_at', { ascending: false });
+        return propertyId
+          ? baseQuery.or('property_id.is.null,property_id.eq.' + propertyId)
+          : baseQuery.is('property_id', null);
+      };
 
-      if (propertyId) {
-        announcementQuery = announcementQuery.or('property_id.is.null,property_id.eq.' + propertyId);
-      } else {
-        announcementQuery = announcementQuery.is('property_id', null);
+      let { data, error: queryError } = await buildAnnouncementQuery(
+        'id, category, title, content, published_at, manager_note, property_id, created_by',
+      );
+      if (queryError && isMissingCreatedByError(queryError)) {
+        const fallbackResult = await buildAnnouncementQuery(
+          'id, category, title, content, published_at, manager_note, property_id',
+        );
+        data = (fallbackResult.data ?? []).map((row: Record<string, unknown>) => ({
+          ...row,
+          created_by: null,
+        }));
+        queryError = fallbackResult.error;
       }
-
-      const { data, error: queryError } = await announcementQuery;
       if (queryError) throw queryError;
       setItems((data ?? []) as Announcement[]);
     } catch (loadError) {
@@ -117,9 +168,33 @@ export default function AnnouncementsScreen() {
   }, [loadAnnouncements]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace(isOwner ? '/owner-home' : '/home'));
+  const closeComposerModal = () => {
+    setCreateVisible(false);
+    setEditingAnnouncement(null);
+  };
+
+  const openCreateModal = () => {
+    setEditingAnnouncement(null);
+    setAnnouncementTitle('');
+    setAnnouncementContent('');
+    setAnnouncementNote('');
+    setAnnouncementCategory('info');
+    setCreateVisible(true);
+  };
+
+  const openEditModal = (item: Announcement) => {
+    setEditingAnnouncement(item);
+    setAnnouncementTitle(item.title);
+    setAnnouncementContent(item.content);
+    setAnnouncementNote(item.manager_note ?? '');
+    setAnnouncementCategory(item.category);
+    setCreateVisible(true);
+  };
+
   const publishAnnouncement = async () => {
     const cleanTitle = announcementTitle.trim();
     const cleanContent = announcementContent.trim();
+    const cleanNote = announcementNote.trim();
     if (!cleanTitle || !cleanContent) {
       showAlert('Data belum lengkap', 'Isi judul dan isi pengumuman terlebih dahulu.');
       return;
@@ -131,22 +206,74 @@ export default function AnnouncementsScreen() {
 
     setIsPublishing(true);
     try {
-      const { error: insertError } = await getSupabase()
-        .from('announcements')
-        .insert({
+      const supabase = getSupabase();
+      if (editingAnnouncement) {
+        const updatePayload = {
+          category: announcementCategory,
+          title: cleanTitle,
+          content: cleanContent,
+          manager_note: cleanNote || null,
+        };
+        const { data: updatedRows, error: updateError } = await supabase
+          .from('announcements')
+          .update(updatePayload)
+          .eq('id', editingAnnouncement.id)
+          .select('id');
+
+        if (updateError || !updatedRows?.some((row) => row.id === editingAnnouncement.id)) {
+          const isPermissionError =
+            updateError && typeof updateError === 'object' && 'code' in updateError && updateError.code === '42501';
+          if (isOwner && (isPermissionError || !updateError)) {
+            const { error: fallbackInsertError } = await supabase
+              .from('announcements')
+              .insert({
+                property_id: publisherPropertyId,
+                ...updatePayload,
+              });
+            if (fallbackInsertError) throw fallbackInsertError;
+            await supabase.from('announcements').delete().eq('id', editingAnnouncement.id);
+          } else if (updateError) {
+            throw updateError;
+          } else {
+            throw new Error('Pengumuman tidak ditemukan atau Anda tidak memiliki izin untuk mengubahnya.');
+          }
+        }
+      } else {
+        const insertPayload: {
+          property_id: string;
+          category: Announcement['category'];
+          title: string;
+          content: string;
+          manager_note?: string;
+        } = {
           property_id: publisherPropertyId,
           category: announcementCategory,
           title: cleanTitle,
           content: cleanContent,
-        });
-      if (insertError) throw insertError;
+        };
+        if (isOwner && cleanNote) {
+          insertPayload.manager_note = cleanNote;
+        }
 
-      setCreateVisible(false);
+        const { error: insertError } = await supabase
+          .from('announcements')
+          .insert(insertPayload);
+        if (insertError) throw insertError;
+      }
+
+      const wasEditing = Boolean(editingAnnouncement);
+      closeComposerModal();
       setAnnouncementTitle('');
       setAnnouncementContent('');
+      setAnnouncementNote('');
       setAnnouncementCategory('info');
       await loadAnnouncements();
-      showAlert('Pengumuman diterbitkan', 'Pengumuman berhasil dikirim kepada penghuni kos.');
+      showAlert(
+        wasEditing ? 'Pengumuman diperbarui' : 'Pengumuman diterbitkan',
+        wasEditing
+          ? 'Perubahan pengumuman berhasil disimpan untuk penghuni kos.'
+          : 'Pengumuman berhasil dikirim kepada penghuni kos.',
+      );
     } catch (publishError) {
       showAlert(
         'Pengumuman gagal diterbitkan',
@@ -156,6 +283,9 @@ export default function AnnouncementsScreen() {
       setIsPublishing(false);
     }
   };
+
+  const canEditAnnouncement = (item: Announcement) =>
+    Boolean(isOwner && publisherPropertyId && item.property_id === publisherPropertyId);
 
   const canDeleteAnnouncement = (item: Announcement) =>
     Boolean(
@@ -200,66 +330,117 @@ export default function AnnouncementsScreen() {
         visible={createVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setCreateVisible(false)}>
+        onRequestClose={closeComposerModal}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Buat Pengumuman</Text>
-            <Text style={styles.fieldLabel}>Kategori</Text>
-            <View style={styles.categoryOptions}>
-              {(['info', 'agenda', 'penting'] as const).map((category) => {
-                const active = announcementCategory === category;
-                const label = category === 'info' ? 'INFO' : category === 'agenda' ? 'AGENDA' : 'PENTING';
-                return (
-                  <TouchableOpacity
-                    key={category}
-                    style={[styles.categoryOption, active && styles.categoryOptionActive]}
-                    onPress={() => setAnnouncementCategory(category)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}>
-                    <Text style={[styles.categoryOptionText, active && styles.categoryOptionTextActive]}>{label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled">
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>
+                {editingAnnouncement ? 'Atur / Edit Pengumuman' : 'Buat Pengumuman'}
+              </Text>
+              {isOwner && !editingAnnouncement ? (
+                <>
+                  <Text style={styles.fieldLabel}>Template Cepat Info Penghuni</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.templateRow}>
+                    {OWNER_ANNOUNCEMENT_TEMPLATES.map((template) => (
+                      <TouchableOpacity
+                        key={template.label}
+                        style={styles.templateChip}
+                        onPress={() => {
+                          setAnnouncementCategory(template.category);
+                          setAnnouncementTitle(template.title);
+                          setAnnouncementContent(template.content);
+                        }}
+                        accessibilityRole="button">
+                        <Text style={styles.templateChipText}>{template.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </>
+              ) : null}
+              <Text style={styles.fieldLabel}>Kategori</Text>
+              <View style={styles.categoryOptions}>
+                {(['info', 'agenda', 'penting'] as const).map((category) => {
+                  const active = announcementCategory === category;
+                  const label = category === 'info' ? 'INFO' : category === 'agenda' ? 'AGENDA' : 'PENTING';
+                  return (
+                    <TouchableOpacity
+                      key={category}
+                      style={[styles.categoryOption, active && styles.categoryOptionActive]}
+                      onPress={() => setAnnouncementCategory(category)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}>
+                      <Text style={[styles.categoryOptionText, active && styles.categoryOptionTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={styles.fieldLabel}>Judul</Text>
+              <TextInput
+                underlineColorAndroid="transparent"
+                style={styles.formInput}
+                value={announcementTitle}
+                onChangeText={setAnnouncementTitle}
+                placeholder="Contoh: Pengajian malam ini"
+                placeholderTextColor="#94A3B8"
+                maxLength={120}
+              />
+              <Text style={styles.fieldLabel}>Isi Pengumuman</Text>
+              <TextInput
+                underlineColorAndroid="transparent"
+                style={[styles.formInput, styles.formTextarea]}
+                value={announcementContent}
+                onChangeText={setAnnouncementContent}
+                placeholder="Tulis informasi untuk penghuni kos..."
+                placeholderTextColor="#94A3B8"
+                multiline
+                maxLength={3000}
+                textAlignVertical="top"
+              />
+              {isOwner ? (
+                <>
+                  <Text style={styles.fieldLabel}>Catatan Pengelola (Opsional)</Text>
+                  <TextInput
+                    underlineColorAndroid="transparent"
+                    style={styles.formInput}
+                    value={announcementNote}
+                    onChangeText={setAnnouncementNote}
+                    placeholder="Contoh: Hubungi pengelola jika ada kendala"
+                    placeholderTextColor="#94A3B8"
+                    maxLength={240}
+                  />
+                </>
+              ) : null}
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  onPress={closeComposerModal}
+                  disabled={isPublishing}
+                  accessibilityRole="button">
+                  <Text style={styles.cancelText}>Batal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.publishButton}
+                  onPress={() => void publishAnnouncement()}
+                  disabled={isPublishing}
+                  accessibilityRole="button">
+                  {isPublishing ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Send size={15} color="#FFFFFF" />
+                      <Text style={styles.publishText}>{editingAnnouncement ? 'Simpan' : 'Terbitkan'}</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
             </View>
-            <Text style={styles.fieldLabel}>Judul</Text>
-            <TextInput
-              underlineColorAndroid="transparent"
-              style={styles.formInput}
-              value={announcementTitle}
-              onChangeText={setAnnouncementTitle}
-              placeholder="Contoh: Pengajian malam ini"
-              placeholderTextColor="#94A3B8"
-              maxLength={120}
-            />
-            <Text style={styles.fieldLabel}>Isi Pengumuman</Text>
-            <TextInput
-              underlineColorAndroid="transparent"
-              style={[styles.formInput, styles.formTextarea]}
-              value={announcementContent}
-              onChangeText={setAnnouncementContent}
-              placeholder="Tulis informasi untuk penghuni kos..."
-              placeholderTextColor="#94A3B8"
-              multiline
-              maxLength={3000}
-              textAlignVertical="top"
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelButton}
-                onPress={() => setCreateVisible(false)}
-                disabled={isPublishing}
-                accessibilityRole="button">
-                <Text style={styles.cancelText}>Batal</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.publishButton}
-                onPress={() => void publishAnnouncement()}
-                disabled={isPublishing}
-                accessibilityRole="button">
-                {isPublishing ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={15} color="#FFFFFF" /><Text style={styles.publishText}>Terbitkan</Text></>}
-              </TouchableOpacity>
-            </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
       <Modal
@@ -304,7 +485,11 @@ export default function AnnouncementsScreen() {
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
           <Text style={styles.headerTitle}>Pengumuman</Text>
-          <Text style={styles.headerSubtitle}>Pengumuman dari pengelola dan penghuni kos</Text>
+          <Text style={styles.headerSubtitle}>
+            {isOwner
+              ? 'Atur informasi yang ditampilkan kepada penghuni kos'
+              : 'Pengumuman resmi dari pengelola kos'}
+          </Text>
         </View>
         <TouchableOpacity style={styles.iconButton} onPress={() => void loadAnnouncements()} accessibilityRole="button" accessibilityLabel="Muat ulang">
           <RefreshCw size={18} color="#2563EB" />
@@ -330,7 +515,7 @@ export default function AnnouncementsScreen() {
           <View style={styles.emptyState}>
             <Bell size={28} color="#94A3B8" />
             <Text style={styles.emptyTitle}>Belum ada pengumuman</Text>
-            <Text style={styles.muted}>Pengumuman dari pengelola dan penghuni kos akan muncul di sini.</Text>
+            <Text style={styles.muted}>Pengumuman dari pengelola kos akan muncul di sini.</Text>
           </View>
         ) : (
           items.map((item) => (
@@ -351,19 +536,32 @@ export default function AnnouncementsScreen() {
                     {formatLocalizedDate(item.published_at, language, { dateStyle: 'medium', timeStyle: 'short' })}
                   </Text>
                 </View>
-                {canDeleteAnnouncement(item) ? (
-                  <TouchableOpacity
-                    style={styles.deleteButton}
-                    onPress={() => confirmRemoveAnnouncement(item)}
-                    disabled={deletingAnnouncementId !== null}
-                    accessibilityRole="button"
-                    accessibilityLabel="Hapus pengumuman"
-                    accessibilityHint="Menghapus pengumuman ini">
-                    {deletingAnnouncementId === item.id
-                      ? <ActivityIndicator size="small" color="#DC2626" />
-                      : <Trash2 size={17} color="#DC2626" />}
-                  </TouchableOpacity>
-                ) : null}
+                <View style={styles.cardActions}>
+                  {canEditAnnouncement(item) ? (
+                    <TouchableOpacity
+                      style={styles.editButton}
+                      onPress={() => openEditModal(item)}
+                      disabled={deletingAnnouncementId !== null}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit pengumuman"
+                      accessibilityHint="Mengubah isi pengumuman ini">
+                      <Pencil size={16} color="#2563EB" />
+                    </TouchableOpacity>
+                  ) : null}
+                  {canDeleteAnnouncement(item) ? (
+                    <TouchableOpacity
+                      style={styles.deleteButton}
+                      onPress={() => confirmRemoveAnnouncement(item)}
+                      disabled={deletingAnnouncementId !== null}
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus pengumuman"
+                      accessibilityHint="Menghapus pengumuman ini">
+                      {deletingAnnouncementId === item.id
+                        ? <ActivityIndicator size="small" color="#DC2626" />
+                        : <Trash2 size={17} color="#DC2626" />}
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               </View>
               <Text style={styles.title}>{item.title}</Text>
               <Text style={styles.body}>{item.content}</Text>
@@ -375,7 +573,7 @@ export default function AnnouncementsScreen() {
       {canPublish && !isLoading && !error ? (
         <TouchableOpacity
           style={styles.createButton}
-          onPress={() => setCreateVisible(true)}
+          onPress={openCreateModal}
           accessibilityRole="button"
           accessibilityLabel="Buat Pengumuman">
           <Plus size={21} color="#FFFFFF" />
@@ -397,6 +595,8 @@ const styles = StyleSheet.create({
   contentWithButton: { paddingBottom: 112 },
   card: { padding: 16, gap: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  editButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#EFF6FF' },
   deleteButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#FEF2F2' },
   categoryIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
   importantIcon: { backgroundColor: '#FEF2F2' },
@@ -414,7 +614,12 @@ const styles = StyleSheet.create({
   createButton: { position: 'absolute', right: 20, bottom: 24, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 22, borderRadius: 28, backgroundColor: '#1D4ED8', elevation: 5, shadowColor: '#0F172A', shadowOpacity: 0.22, shadowOffset: { width: 0, height: 4 }, shadowRadius: 8 },
   createButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 16, backgroundColor: 'rgba(15, 23, 42, 0.45)' },
+  modalScroll: { maxHeight: '90%' },
+  modalScrollContent: { flexGrow: 1, justifyContent: 'flex-end' },
   modalCard: { gap: 10, padding: 18, backgroundColor: '#FFFFFF', borderRadius: 20 },
+  templateRow: { gap: 8, paddingVertical: 2 },
+  templateChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' },
+  templateChipText: { color: '#1D4ED8', fontSize: 11, fontWeight: '700' },
   deleteModalCard: { gap: 12, padding: 20, backgroundColor: '#FFFFFF', borderRadius: 20 },
   deletePrompt: { color: '#475569', fontSize: 13, lineHeight: 20 },
   deleteError: { color: '#B91C1C', fontSize: 12, lineHeight: 18 },

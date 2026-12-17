@@ -32,6 +32,9 @@ function setAnnouncementResults({
   const selectCalls: jest.Mock[] = [];
   const orderCalls: jest.Mock[] = [];
   const insert = jest.fn().mockResolvedValue({ error: null });
+  const updateSelect = jest.fn().mockResolvedValue({ data: [{ id: 'a-1' }], error: null });
+  const updateEq = jest.fn(() => ({ select: updateSelect }));
+  const update = jest.fn(() => ({ eq: updateEq }));
   const deleteSelect = jest.fn().mockResolvedValue({ data: [{ id: 'a-1' }], error: null });
   const deleteEq = jest.fn(() => ({ select: deleteSelect }));
   const deleteAnnouncement = jest.fn(() => ({ eq: deleteEq }));
@@ -61,11 +64,11 @@ function setAnnouncementResults({
       const select = jest.fn(() => ({ order }));
       selectCalls.push(select);
       orderCalls.push(order);
-      return { select, insert, delete: deleteAnnouncement };
+      return { select, insert, update, delete: deleteAnnouncement };
     }),
   } as unknown as ReturnType<typeof getSupabase>);
 
-  return { selectCalls, orderCalls, insert, deleteAnnouncement, deleteEq };
+  return { selectCalls, orderCalls, insert, update, updateEq, deleteAnnouncement, deleteEq };
 }
 
 describe('AnnouncementsScreen UI and async loading', () => {
@@ -107,7 +110,7 @@ describe('AnnouncementsScreen UI and async loading', () => {
     expect(await view.findByText('Perbaikan air')).toBeTruthy();
     expect(view.getByText('Air mati jam 10')).toBeTruthy();
     expect(view.getByText('Catatan pengelola: Tampung air')).toBeTruthy();
-    expect(await view.findByLabelText('Buat Pengumuman')).toBeTruthy();
+    expect(view.queryByLabelText('Buat Pengumuman')).toBeNull();
     expect(selectCalls[0]).toHaveBeenCalledWith('id, category, title, content, published_at, manager_note, property_id, created_by');
     expect(orderCalls[0]).toHaveBeenCalledWith('published_at', { ascending: false });
   });
@@ -156,35 +159,34 @@ describe('AnnouncementsScreen UI and async loading', () => {
     });
   });
 
-  it('lets a resident compose and publish to their connected property', async () => {
-    const { insert } = setAnnouncementResults({ role: 'penghuni' });
-    const view = await render(<AnnouncementsScreen />);
-
-    await fireEvent.press(await view.findByLabelText('Buat Pengumuman'));
-    await fireEvent.changeText(view.getByPlaceholderText('Contoh: Pengajian malam ini'), 'Rapat penghuni');
-    await fireEvent.changeText(view.getByPlaceholderText('Tulis informasi untuk penghuni kos...'), 'Besok pukul 19.00');
-    await fireEvent.press(view.getByText('Terbitkan'));
-
-    await waitFor(() => {
-      expect(insert).toHaveBeenCalledWith({
-        property_id: 'property-1',
-        category: 'info',
-        title: 'Rapat penghuni',
-        content: 'Besok pukul 19.00',
-      });
+  it('shows announcements to residents in read-only mode without create, edit, or delete buttons', async () => {
+    setAnnouncementResults({
+      role: 'penghuni',
+      results: [{
+        data: [{
+          id: 'a-1',
+          category: 'info',
+          title: 'Info dari pemilik',
+          content: 'Pembayaran sewa paling lambat tanggal 5',
+          published_at: '2026-12-11T09:00:00Z',
+          manager_note: null,
+          property_id: 'property-1',
+          created_by: 'owner-1',
+        }],
+        error: null,
+      }],
     });
-  });
-
-  it('does not let a resident publish without a connected property', async () => {
-    setAnnouncementResults({ role: 'penghuni', propertyId: null });
     const view = await render(<AnnouncementsScreen />);
 
-    await waitFor(() => expect(view.getByText('Belum ada pengumuman')).toBeTruthy());
+    expect(await view.findByText('Info dari pemilik')).toBeTruthy();
     expect(view.queryByLabelText('Buat Pengumuman')).toBeNull();
+    expect(view.queryByLabelText('Edit pengumuman')).toBeNull();
+    expect(view.queryByLabelText('Hapus pengumuman')).toBeNull();
   });
 
-  it('lets a resident delete their own announcement after confirmation', async () => {
+  it('lets the owner delete an announcement after confirmation', async () => {
     const { deleteAnnouncement, deleteEq } = setAnnouncementResults({
+      role: 'pemilik',
       results: [{
         data: [{
           id: 'a-1',
@@ -212,28 +214,6 @@ describe('AnnouncementsScreen UI and async loading', () => {
     });
   });
 
-  it('does not let a resident delete another user’s announcement', async () => {
-    setAnnouncementResults({
-      results: [{
-        data: [{
-          id: 'a-2',
-          category: 'info',
-          title: 'Pengumuman tetangga',
-          content: 'Informasi bersama',
-          published_at: '2026-12-11T09:00:00Z',
-          manager_note: null,
-          property_id: 'property-1',
-          created_by: 'user-2',
-        }],
-        error: null,
-      }],
-    });
-    const view = await render(<AnnouncementsScreen />);
-
-    expect(await view.findByText('Pengumuman tetangga')).toBeTruthy();
-    expect(view.queryByLabelText('Hapus pengumuman')).toBeNull();
-  });
-
   it('lets the owner delete any announcement in their property', async () => {
     setAnnouncementResults({
       role: 'pemilik',
@@ -254,5 +234,69 @@ describe('AnnouncementsScreen UI and async loading', () => {
     const view = await render(<AnnouncementsScreen />);
 
     expect(await view.findByLabelText('Hapus pengumuman')).toBeTruthy();
+  });
+
+  it('falls back cleanly when created_by column is missing in Supabase', async () => {
+    const { selectCalls } = setAnnouncementResults({
+      role: 'penghuni',
+      results: [
+        { data: null, error: { message: 'column announcements.created_by does not exist', code: '42703' } },
+        {
+          data: [{
+            id: 'a-1',
+            category: 'penting',
+            title: 'Info dari pemilik',
+            content: 'Air normal kembali',
+            published_at: '2026-12-17T10:00:00Z',
+            manager_note: 'Terima kasih',
+            property_id: 'property-1',
+          }],
+          error: null,
+        },
+      ],
+    });
+
+    const view = await render(<AnnouncementsScreen />);
+
+    expect(await view.findByText('Info dari pemilik')).toBeTruthy();
+    expect(view.getByText('Air normal kembali')).toBeTruthy();
+    expect(selectCalls).toHaveLength(2);
+    expect(selectCalls[1]).toHaveBeenCalledWith('id, category, title, content, published_at, manager_note, property_id');
+  });
+
+  it('lets the owner edit an announcement for residents', async () => {
+    const { update, updateEq } = setAnnouncementResults({
+      role: 'pemilik',
+      results: [{
+        data: [{
+          id: 'a-1',
+          category: 'info',
+          title: 'Judul lama',
+          content: 'Isi lama',
+          published_at: '2026-12-17T10:00:00Z',
+          manager_note: null,
+          property_id: 'property-1',
+          created_by: 'user-1',
+        }],
+        error: null,
+      }],
+    });
+
+    const view = await render(<AnnouncementsScreen />);
+    await fireEvent.press(await view.findByLabelText('Edit pengumuman'));
+    await fireEvent.changeText(view.getByPlaceholderText('Contoh: Pengajian malam ini'), 'Judul baru');
+    await fireEvent.changeText(view.getByPlaceholderText('Tulis informasi untuk penghuni kos...'), 'Isi baru untuk penghuni');
+    await fireEvent.changeText(view.getByPlaceholderText('Contoh: Hubungi pengelola jika ada kendala'), 'Mohon dibaca');
+    await fireEvent.press(view.getByText('Simpan'));
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledWith({
+        category: 'info',
+        title: 'Judul baru',
+        content: 'Isi baru untuk penghuni',
+        manager_note: 'Mohon dibaca',
+      });
+      expect(updateEq).toHaveBeenCalledWith('id', 'a-1');
+    });
   });
 });

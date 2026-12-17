@@ -276,22 +276,22 @@ export default function OwnerPaymentsScreen() {
       </View> : null}
 
       <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Daftar penghuni ({residents.length})</Text><Text style={styles.muted}>Tagihan akan dikirim ke akun penghuni yang dipilih.</Text></View>
-      {residents.length === 0 ? <View style={styles.empty}><UserRound size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada penghuni</Text><Text style={styles.muted}>Penghuni akan muncul setelah mendaftar ke kos Anda.</Text></View> : residents.map((resident) => <View style={styles.residentCard} key={resident.id}>
+      {residents.length === 0 ? <View style={styles.empty}><UserRound size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada penghuni</Text><Text style={styles.muted}>Penghuni akan muncul setelah mendaftar ke kos Anda.</Text></View> : residents.map((resident) => <View style={styles.residentCard} key={resident.id}>
         <View style={styles.residentIcon}><UserRound size={18} color="#2563EB" /></View>
         <View style={styles.residentInfo}><Text style={styles.cardTitle}>{resident.full_name}</Text><Text style={styles.muted}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text></View>
-        <TouchableOpacity style={styles.smallButton} onPress={() => openCreateModal(resident)}><Plus size={15} color="#FFFFFF"/><Text style={styles.smallButtonText}>Buat tagihan</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.smallButton} onPress={() => openCreateModal(resident)}><Plus size={15} color="#FFFFFF" /><Text style={styles.smallButtonText}>Buat tagihan</Text></TouchableOpacity>
       </View>)}
 
       <Text style={[styles.sectionTitle, { marginTop: 12 }]}>Tagihan diterbitkan ({invoices.length})</Text>
-      {invoices.length === 0 ? <View style={styles.empty}><Receipt size={28} color="#94A3B8"/><Text style={styles.cardTitle}>Belum ada tagihan</Text><Text style={styles.muted}>Tagihan yang dibuat akan tampil di sini dan di akun penghuni.</Text></View> : invoices.map((invoice) => {
+      {invoices.length === 0 ? <View style={styles.empty}><Receipt size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada tagihan</Text><Text style={styles.muted}>Tagihan yang dibuat akan tampil di sini dan di akun penghuni.</Text></View> : invoices.map((invoice) => {
         const isPaid = invoice.status === 'paid';
         const isPending = !isPaid && pendingInvoiceIds.has(invoice.id);
         const confirmation = latestConfirmationByInvoice.get(invoice.id);
         return <View key={invoice.id} style={styles.invoiceCard}>
           <View style={styles.invoiceTop}>
-            <View style={styles.receiptIcon}><Receipt size={18} color="#2563EB"/></View>
+            <View style={styles.receiptIcon}><Receipt size={18} color="#2563EB" /></View>
             <View style={styles.invoiceHeading}><Text style={styles.cardTitle}>{residentNames[invoice.resident_id] ?? 'Penghuni'}</Text><Text style={styles.muted}>{invoice.period} · Jatuh tempo {formatDate(invoice.due_date)}</Text></View>
-            <TouchableOpacity style={styles.editInvoiceBtn} onPress={() => openEditModal(invoice)} accessibilityRole="button" accessibilityLabel="Ubah tagihan"><Pencil size={16} color="#2563EB"/></TouchableOpacity>
+            <TouchableOpacity style={styles.editInvoiceBtn} onPress={() => openEditModal(invoice)} accessibilityRole="button" accessibilityLabel="Ubah tagihan"><Pencil size={16} color="#2563EB" /></TouchableOpacity>
           </View>
           <Text style={styles.amount}>{formatCurrency(invoice.total)}</Text>
           {invoice.description ? <Text style={styles.muted}>{invoice.description}</Text> : null}
@@ -306,8 +306,8 @@ export default function OwnerPaymentsScreen() {
           ) : confirmation ? (
             <Text style={styles.muted}>Konfirmasi dikirim {formatLocalizedDate(confirmation.submitted_at, language, { dateStyle: 'medium', timeStyle: 'short' })} (tanpa lampiran foto).</Text>
           ) : null}
-          <View style={styles.statusRow}><Clock3 size={15} color={isPaid ? '#15803D' : isPending ? '#B45309' : '#64748B'}/><Text style={[styles.statusText, isPaid ? styles.paidText : isPending ? styles.pendingText : null]}>{isPaid ? 'Lunas' : isPending ? 'Menunggu verifikasi pembayaran' : 'Belum dibayar'}</Text></View>
-          {isPending ? <TouchableOpacity style={styles.markPaid} disabled={saving} onPress={() => markPaid(invoice)}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><CheckCircle2 size={16} color="#FFFFFF"/><Text style={styles.smallButtonText}>Konfirmasi lunas</Text></>}</TouchableOpacity> : null}
+          <View style={styles.statusRow}><Clock3 size={15} color={isPaid ? '#15803D' : isPending ? '#B45309' : '#64748B'} /><Text style={[styles.statusText, isPaid ? styles.paidText : isPending ? styles.pendingText : null]}>{isPaid ? 'Lunas' : isPending ? 'Menunggu verifikasi pembayaran' : 'Belum dibayar'}</Text></View>
+          {isPending ? <TouchableOpacity style={styles.markPaid} disabled={saving} onPress={() => markPaid(invoice)}>{saving ? <ActivityIndicator color="#FFFFFF" /> : <><CheckCircle2 size={16} color="#FFFFFF" /><Text style={styles.smallButtonText}>Konfirmasi lunas</Text></>}</TouchableOpacity> : null}
         </View>;
       })}
     </ScrollView>}
@@ -329,7 +329,7 @@ export default function OwnerPaymentsScreen() {
         <TextInput underlineColorAndroid="transparent" style={styles.input} value={total} onChangeText={setTotal} placeholder="Nominal, contoh: 750000" placeholderTextColor="#94A3B8" keyboardType="number-pad" />
         <TextInput underlineColorAndroid="transparent" style={styles.input} value={dueDate} onChangeText={setDueDate} placeholder="Jatuh tempo: YYYY-MM-DD" placeholderTextColor="#94A3B8" />
         <TextInput underlineColorAndroid="transparent" style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Keterangan (opsional)" placeholderTextColor="#94A3B8" multiline maxLength={500} />
-        <View style={styles.modalActions}><TouchableOpacity style={styles.cancelButton} onPress={closeInvoiceModal}><Text style={styles.cancelText}>Batal</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton} disabled={saving} onPress={saveInvoice}>{saving ? <ActivityIndicator color="#FFFFFF"/> : <><Send size={15} color="#FFFFFF"/><Text style={styles.primaryText}>{editingInvoice ? 'Simpan' : 'Terbitkan'}</Text></>}</TouchableOpacity></View>
+        <View style={styles.modalActions}><TouchableOpacity style={styles.cancelButton} onPress={closeInvoiceModal}><Text style={styles.cancelText}>Batal</Text></TouchableOpacity><TouchableOpacity style={styles.primaryButton} disabled={saving} onPress={saveInvoice}>{saving ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={15} color="#FFFFFF" /><Text style={styles.primaryText}>{editingInvoice ? 'Simpan' : 'Terbitkan'}</Text></>}</TouchableOpacity></View>
       </View></View>
     </Modal>
   </SafeAreaView>;
