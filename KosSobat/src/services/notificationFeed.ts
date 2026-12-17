@@ -147,7 +147,7 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
         .limit(30),
       supabase
         .from('invoices')
-        .select('id, resident_id, period, total, status')
+        .select('id, resident_id, period, total, due_date, status')
         .in('resident_id', residentIds)
         .limit(100),
     ]));

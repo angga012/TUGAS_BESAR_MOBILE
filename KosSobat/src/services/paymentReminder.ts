@@ -80,8 +80,8 @@ export function getCurrentMonthContext(now = new Date()) {
 
 export function isInvoiceForMonth(invoice: Pick<ReminderInvoice, 'due_date' | 'period'>, now = new Date()): boolean {
   const { year, monthKey, monthNameLower } = getCurrentMonthContext(now);
-  if (invoice.due_date.startsWith(monthKey)) return true;
-  const periodLower = invoice.period.toLowerCase();
+  if (typeof invoice.due_date === 'string' && invoice.due_date.startsWith(monthKey)) return true;
+  const periodLower = (invoice.period ?? '').toLowerCase();
   return periodLower.includes(monthNameLower) && periodLower.includes(String(year));
 }
 
