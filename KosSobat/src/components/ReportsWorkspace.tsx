@@ -78,7 +78,7 @@ function reportErrorMessage(error: unknown) {
   return message || 'Laporan gagal dimuat.';
 }
 
-export function ReportsWorkspace({ role }: { role: Role }) {
+export function ReportsWorkspace({ role, selectedReportId }: { role: Role; selectedReportId?: string }) {
   const { language } = useLanguage();
   const showAlert = useLocalizedAlert();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -135,7 +135,9 @@ export function ReportsWorkspace({ role }: { role: Role }) {
         .select('id, resident_id, property_id, title, description, status, created_at, attachment_path')
         .eq('property_id', propertyId!)
         .order('created_at', { ascending: false });
-      if (role === 'penghuni') {
+      if (selectedReportId) {
+        query = query.eq('id', selectedReportId);
+      } else if (role === 'penghuni') {
         query = query.neq('resident_id', auth.user.id);
       }
       const { data, error: queryError } = await query;
@@ -164,7 +166,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
     } finally {
       setLoading(false);
     }
-  }, [role]);
+  }, [role, selectedReportId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -345,11 +347,11 @@ export function ReportsWorkspace({ role }: { role: Role }) {
     </Modal>
     <View style={styles.header}>
       <TouchableOpacity style={styles.icon} onPress={back} accessibilityRole="button" accessibilityLabel="Kembali"><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
-      <View style={styles.headerTitle}><Text style={styles.heading}>Laporan Penghuni</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan untuk properti Anda' : 'Laporan kerusakan ke pemilik kos'}</Text></View>
+      <View style={styles.headerTitle}><Text style={styles.heading}>{selectedReportId ? 'Detail Laporan' : 'Laporan Penghuni'}</Text><Text style={styles.muted}>{selectedReportId ? 'Detail laporan kerusakan' : role === 'pemilik' ? 'Laporan untuk properti Anda' : 'Laporan kerusakan ke pemilik kos'}</Text></View>
       <TouchableOpacity style={styles.icon} onPress={load} accessibilityRole="button" accessibilityLabel="Muat ulang"><RefreshCw size={18} color="#2563EB" /></TouchableOpacity>
     </View>
     <ScrollView contentContainerStyle={styles.content}>
-      {role === 'penghuni' ? <View style={styles.form}>
+      {role === 'penghuni' && !selectedReportId ? <View style={styles.form}>
         <Text style={styles.formTitle}>Buat laporan kerusakan</Text>
         <TextInput underlineColorAndroid="transparent" style={styles.input} value={title} onChangeText={setTitle} placeholder="Contoh: Keran kamar mandi bocor" placeholderTextColor="#94A3B8" maxLength={120} />
         <TextInput underlineColorAndroid="transparent" style={[styles.input, styles.textarea]} value={description} onChangeText={setDescription} placeholder="Jelaskan kerusakan dan lokasinya..." placeholderTextColor="#94A3B8" multiline maxLength={2000} />
@@ -382,7 +384,7 @@ export function ReportsWorkspace({ role }: { role: Role }) {
           {busy ? <ActivityIndicator color="#FFFFFF" /> : <><Send size={16} color="#FFFFFF" /><Text style={styles.submitText}>Kirim laporan</Text></>}
         </TouchableOpacity>
       </View> : null}
-      <View style={styles.filters}>
+      {!selectedReportId ? <View style={styles.filters}>
         <View style={styles.searchBox}>
           <Search size={17} color="#64748B" />
           <TextInput
@@ -419,9 +421,9 @@ export function ReportsWorkspace({ role }: { role: Role }) {
             );
           })}
         </View>
-      </View>
-      <Text style={styles.sectionTitle}>{role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'}{error ? '' : ' (' + filteredReports.length + ')'}</Text>
-      {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Belum ada laporan</Text><Text style={styles.muted}>{role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : filteredReports.length === 0 ? <View style={styles.state}><Search size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Laporan tidak ditemukan</Text><Text style={styles.muted}>Coba kata kunci atau kategori lain.</Text></View> : filteredReports.map((report) => <View style={styles.card} key={report.id}>
+      </View> : null}
+      <Text style={styles.sectionTitle}>{selectedReportId ? 'Detail laporan' : role === 'pemilik' ? 'Laporan masuk' : 'Riwayat laporan'}{error ? '' : ' (' + filteredReports.length + ')'}</Text>
+      {loading ? <View style={styles.state}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.state}><Text style={styles.error}>{error}</Text><TouchableOpacity onPress={load}><Text style={styles.link}>Coba lagi</Text></TouchableOpacity></View> : reports.length === 0 ? <View style={styles.state}><ClipboardList size={28} color="#94A3B8" /><Text style={styles.cardTitle}>{selectedReportId ? 'Laporan tidak ditemukan' : 'Belum ada laporan'}</Text><Text style={styles.muted}>{selectedReportId ? 'Laporan ini mungkin sudah dihapus atau tidak tersedia.' : role === 'pemilik' ? 'Laporan dari penghuni kos Anda akan muncul di sini.' : 'Laporan yang Anda kirim akan tercatat di sini.'}</Text></View> : filteredReports.length === 0 ? <View style={styles.state}><Search size={28} color="#94A3B8" /><Text style={styles.cardTitle}>Laporan tidak ditemukan</Text><Text style={styles.muted}>Coba kata kunci atau kategori lain.</Text></View> : filteredReports.map((report) => <View style={styles.card} key={report.id}>
         <View style={styles.cardTop}><View style={styles.badge}><Wrench size={18} color="#DC2626" /></View><View style={styles.cardHeading}><Text style={styles.cardTitle}>{report.title}</Text><Text style={styles.muted}>{role === 'pemilik' ? residentNames[report.resident_id] ?? 'Penghuni' : ''}{role === 'pemilik' ? ' | ' : ''}{formatLocalizedDate(report.created_at, language, { dateStyle: 'medium', timeStyle: 'short' })}</Text></View></View>
         <Text style={styles.description}>{report.description}</Text>
         {report.attachmentUrl ? (

@@ -25,6 +25,7 @@ export type ResidentNotificationItem = {
   content: string;
   created_at: string;
   manager_note?: string | null;
+  reportId?: string;
   route?: '/complaint' | '/payment';
 };
 
@@ -317,6 +318,7 @@ export async function fetchNotificationFeed(): Promise<NotificationFeedResult> {
       title: 'Laporan kerusakan: ' + report.title,
       content: `${report.description}\nStatus: ${statusLabel(report.status)}`,
       created_at: report.updated_at || report.created_at,
+      reportId: report.id,
       route: '/complaint',
     }));
 

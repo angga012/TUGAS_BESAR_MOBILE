@@ -179,7 +179,17 @@ export default function NotificationsScreen() {
             );
 
             return item.route ? (
-              <TouchableOpacity key={item.id} style={styles.card} onPress={() => router.push(item.route!)} accessibilityRole="button">
+              <TouchableOpacity
+                key={item.id}
+                style={styles.card}
+                onPress={() => {
+                  if (item.kind === 'laporan' && item.reportId) {
+                    router.push({ pathname: '/complaint', params: { reportId: item.reportId } });
+                    return;
+                  }
+                  router.push(item.route!);
+                }}
+                accessibilityRole="button">
                 {cardInner}
               </TouchableOpacity>
             ) : (
