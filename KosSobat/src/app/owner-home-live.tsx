@@ -7,12 +7,8 @@ import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
-<<<<<<< HEAD
 import { isMissingVerificationColumnError, verifySingleOwnerSession } from '../services/supabaseAuth';
-=======
 import { getSupabase } from '../services/supabase';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
->>>>>>> 31f720133f3bbfcc16689c6c411ff603660293d4
 import {
   findUnpaidResidentsForMonth,
   getCurrentMonthContext,
@@ -58,64 +54,6 @@ export default function OwnerHomeScreen() {
     }
     isFetchingRef.current = true;
     try {
-<<<<<<< HEAD
-      const { supabase, user, ownerName: verifiedOwnerName } = await verifySingleOwnerSession();
-      setOwnerName(verifiedOwnerName);
-      const { data, error: propertyError } = await supabase.from('properties')
-        .select('id, name, address, type, room_count, floor_count')
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (propertyError) throw propertyError;
-      setProperty(data);
-      if (!data) {
-        setOccupiedRoomCount(0);
-        setVacantRoomCount(0);
-        setTotalIncome(0);
-        setPaidInvoiceCount(0);
-        setUnpaidReminders([]);
-        setPendingVerificationCount(0);
-      } else {
-        let { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id, full_name, room, floor, verification_status').eq('property_id', data.id).order('room');
-        if (residentsError && isMissingVerificationColumnError(residentsError)) {
-          const fallback = await supabase.from('resident_details')
-            .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
-          residents = fallback.data as typeof residents;
-          residentsError = fallback.error;
-        }
-        if (residentsError) throw residentsError;
-        const rawResidents = (residents ?? []) as (ReminderResident & { verification_status?: string | null })[];
-        const residentList = rawResidents.filter(
-          (resident) => !resident.verification_status || resident.verification_status === 'approved',
-        );
-        const pendingCount = rawResidents.filter(
-          (resident) => resident.verification_status === 'pending',
-        ).length;
-        setPendingVerificationCount(pendingCount);
-        const occupiedSet = new Set(
-          residentList
-            .filter((resident) => resident.room && resident.floor)
-            .map((resident) => `${resident.floor}:${resident.room}`),
-        );
-        const occupiedCount = Math.min(occupiedSet.size, data.room_count);
-        setOccupiedRoomCount(occupiedCount);
-        setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
-        const residentIds = residentList.map((resident) => resident.id);
-        if (!residentIds.length) {
-          setTotalIncome(0);
-          setPaidInvoiceCount(0);
-          setUnpaidReminders([]);
-        } else {
-          const { data: allInvoices, error: invoicesError } = await supabase.from('invoices')
-            .select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds);
-          if (invoicesError) throw invoicesError;
-          const invoiceList = (allInvoices ?? []) as ReminderInvoice[];
-          const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
-          setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
-          setPaidInvoiceCount(paid.length);
-=======
       let currentRefresh = refresh;
       let currentSilent = silent;
       do {
@@ -140,12 +78,30 @@ export default function OwnerHomeScreen() {
             setTotalIncome(0);
             setPaidInvoiceCount(0);
             setUnpaidReminders([]);
+            setPendingVerificationCount(0);
           } else {
-            const { data: residents, error: residentsError } = await supabase.from('resident_details')
-              .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+            let { data: residents, error: residentsError } = await supabase.from('resident_details')
+              .select('id, full_name, room, floor, verification_status').eq('property_id', data.id).order('room');
+            if (residentsError && isMissingVerificationColumnError(residentsError)) {
+              const fallback = await supabase.from('resident_details')
+                .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+              residents = fallback.data as typeof residents;
+              residentsError = fallback.error;
+            }
             if (residentsError) throw residentsError;
-            const residentList = (residents ?? []) as ReminderResident[];
-            const occupiedCount = Math.min(residentList.length, data.room_count);
+            const rawResidents = (residents ?? []) as (ReminderResident & { verification_status?: string | null })[];
+            const residentList = rawResidents.filter(
+              (resident) => !resident.verification_status || resident.verification_status === 'approved',
+            );
+            setPendingVerificationCount(rawResidents.filter(
+              (resident) => resident.verification_status === 'pending',
+            ).length);
+            const occupiedRooms = new Set(
+              residentList
+                .filter((resident) => resident.room && resident.floor)
+                .map((resident) => `${resident.floor}:${resident.room}`),
+            );
+            const occupiedCount = Math.min(occupiedRooms.size, data.room_count);
             setOccupiedRoomCount(occupiedCount);
             setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
             const residentIds = residentList.map((resident) => resident.id);
@@ -161,7 +117,6 @@ export default function OwnerHomeScreen() {
               const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
               setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
               setPaidInvoiceCount(paid.length);
->>>>>>> 31f720133f3bbfcc16689c6c411ff603660293d4
 
               const invoiceIds = invoiceList.map((invoice) => invoice.id);
               const { data: confirmations, error: confError } = invoiceIds.length
