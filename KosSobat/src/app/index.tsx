@@ -17,7 +17,9 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { getSupabase } from "../services/supabase";
 import {
   getConfiguredOwnerEmail,
+  getVerificationBlockMessage,
   isAllowedOwnerEmail,
+  isMissingVerificationColumnError,
   loginApi,
   resendSignupConfirmation,
 } from "../services/supabaseAuth";
@@ -67,20 +69,32 @@ export default function LoginScreen() {
         if (error) throw error;
         if (!session) return;
 
+        const loadRoleAndStatus = async (table: "users" | "profiles") => {
+          const result = await supabase
+            .from(table)
+            .select("role, verification_status")
+            .eq("id", session.user.id)
+            .maybeSingle();
+          const missingCol =
+            typeof isMissingVerificationColumnError === "function"
+              ? isMissingVerificationColumnError(result.error)
+              : result.error?.message?.toLowerCase().includes("verification_status");
+          if (result.error && missingCol) {
+            return supabase
+              .from(table)
+              .select("role")
+              .eq("id", session.user.id)
+              .maybeSingle();
+          }
+          return result;
+        };
+
         const [
           { data: userProfile, error: userProfileError },
           { data: profile, error: profileError },
         ] = await Promise.all([
-          supabase
-            .from("users")
-            .select("role")
-            .eq("id", session.user.id)
-            .maybeSingle(),
-          supabase
-            .from("profiles")
-            .select("role")
-            .eq("id", session.user.id)
-            .maybeSingle(),
+          loadRoleAndStatus("users"),
+          loadRoleAndStatus("profiles"),
         ]);
         if (!active) return;
 
@@ -92,8 +106,31 @@ export default function LoginScreen() {
           throw userProfileError ?? profileError;
         }
 
-        if (accountRole === "penghuni") router.replace("/home");
-        else if (
+        const verificationStatus =
+          (userProfile as { verification_status?: string | null } | null)
+            ?.verification_status ??
+          (profile as { verification_status?: string | null } | null)
+            ?.verification_status ??
+          (typeof session.user.user_metadata?.verification_status === "string"
+            ? session.user.user_metadata.verification_status
+            : null);
+
+        if (accountRole === "penghuni") {
+          const blockMessage =
+            typeof getVerificationBlockMessage === "function"
+              ? getVerificationBlockMessage(verificationStatus)
+              : verificationStatus === "pending"
+                ? "Akun Anda sedang menunggu verifikasi dari pemilik kos. Hubungi pemilik agar akun disetujui sebelum masuk."
+                : verificationStatus === "rejected"
+                  ? "Pendaftaran akun Anda ditolak oleh pemilik kos."
+                  : null;
+          if (blockMessage) {
+            await supabase.auth.signOut();
+            if (active) setLoginError(blockMessage);
+            return;
+          }
+          router.replace("/home");
+        } else if (
           accountRole === "pemilik" &&
           isAllowedOwnerEmail(session.user.email)
         ) {
@@ -313,8 +350,9 @@ export default function LoginScreen() {
             {params.registered === "1" && (
               <View style={styles.registeredBanner}>
                 <Text style={styles.registeredBannerText}>
-                  Pendaftaran berhasil. Verifikasi alamat surel Anda terlebih dahulu,
-                  lalu masuk dengan akun baru.
+                  Pendaftaran berhasil dikirim. Akun Anda menunggu verifikasi
+                  pemilik kos (dan verifikasi surel bila diminta) sebelum dapat
+                  masuk.
                 </Text>
               </View>
             )}

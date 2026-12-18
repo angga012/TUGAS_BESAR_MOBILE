@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ArrowLeft, Home, Mail, MapPin, MessageSquare, Pencil, Phone, RefreshCw, Search, User, X } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle2, Clock3, Home, Mail, MapPin, MessageSquare, Pencil, Phone, RefreshCw, Search, Trash2, User, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { BlueBadge } from '../components/BlueBadge';
@@ -8,7 +8,13 @@ import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { isRoomOccupied, parseRoomNumber } from '../services/roomAssignment';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
+import {
+  approveResidentRegistration,
+  deleteResidentAccount,
+  isMissingVerificationColumnError,
+  vacateResidentRoom,
+  verifySingleOwnerSession,
+} from '../services/supabaseAuth';
 
 type Resident = {
   id: string;
@@ -18,6 +24,9 @@ type Resident = {
   origin_address: string | null;
   room: string | null;
   floor: string | null;
+  requested_room?: string | null;
+  requested_floor?: string | null;
+  verification_status?: string | null;
   activity_status: string | null;
   institution: string | null;
 };
@@ -33,10 +42,14 @@ export default function OwnerRoomsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editingResident, setEditingResident] = useState<Resident | null>(null);
+  const [assignmentMode, setAssignmentMode] = useState<'edit' | 'approve'>('edit');
   const [editRoom, setEditRoom] = useState('');
   const [editFloor, setEditFloor] = useState('');
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [isSavingAssignment, setIsSavingAssignment] = useState(false);
+  const [removalResident, setRemovalResident] = useState<Resident | null>(null);
+  const [removalError, setRemovalError] = useState<string | null>(null);
+  const [isProcessingRemoval, setIsProcessingRemoval] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -63,7 +76,22 @@ export default function OwnerRoomsScreen() {
       setPropertyName(property.name);
       setRegisteredRoomCount(property.room_count);
       setRegisteredFloorCount(property.floor_count);
-      const residentsResult = await supabase.from('resident_details').select('id, full_name, email, phone, origin_address, room, floor, activity_status, institution').eq('property_id', property.id).order('room');
+      let residentsResult = await supabase
+        .from('resident_details')
+        .select('id, full_name, email, phone, origin_address, room, floor, requested_room, requested_floor, verification_status, activity_status, institution')
+        .eq('property_id', property.id)
+        .order('room');
+      if (
+        residentsResult.error &&
+        (isMissingVerificationColumnError(residentsResult.error) ||
+          residentsResult.error.message?.toLowerCase().includes('requested_'))
+      ) {
+        residentsResult = await supabase
+          .from('resident_details')
+          .select('id, full_name, email, phone, origin_address, room, floor, activity_status, institution')
+          .eq('property_id', property.id)
+          .order('room') as typeof residentsResult;
+      }
       if (residentsResult.error) throw residentsResult.error;
       setResidents((residentsResult.data ?? []) as Resident[]);
     } catch (loadError) {
@@ -73,11 +101,22 @@ export default function OwnerRoomsScreen() {
 
   useEffect(() => { load(); }, [load]);
 
-  const openAssignmentEditor = (resident: Resident) => {
+  const pendingResidents = residents.filter((resident) => resident.verification_status === 'pending');
+  const approvedResidents = residents.filter(
+    (resident) => !resident.verification_status || resident.verification_status === 'approved',
+  );
+
+  const openAssignmentEditor = (resident: Resident, mode: 'edit' | 'approve' = 'edit') => {
     setEditingResident(resident);
-    setEditRoom(resident.room ?? '');
-    setEditFloor(resident.floor ?? '');
+    setAssignmentMode(mode);
+    setEditRoom(mode === 'approve' ? (resident.requested_room ?? resident.room ?? '') : (resident.room ?? ''));
+    setEditFloor(mode === 'approve' ? (resident.requested_floor ?? resident.floor ?? '') : (resident.floor ?? ''));
     setAssignmentError(null);
+  };
+
+  const openRemovalModal = (resident: Resident) => {
+    setRemovalResident(resident);
+    setRemovalError(null);
   };
 
   const saveAssignment = async () => {
@@ -97,7 +136,7 @@ export default function OwnerRoomsScreen() {
       setAssignmentError(`Nomor lantai harus antara 1 dan ${registeredFloorCount}.`);
       return;
     }
-    if (isRoomOccupied(residents, room, floor, editingResident.id)) {
+    if (isRoomOccupied(approvedResidents, room, floor, editingResident.id)) {
       setAssignmentError(`Kamar ${room} lantai ${floor} sudah ditempati. Pilih kamar lain.`);
       return;
     }
@@ -105,20 +144,41 @@ export default function OwnerRoomsScreen() {
     setIsSavingAssignment(true);
     setAssignmentError(null);
     try {
-      const { supabase } = await verifySingleOwnerSession();
-      const { data: updated, error } = await supabase
-        .from('resident_details')
-        .update({ room: String(room), floor: String(floor) })
-        .eq('id', editingResident.id)
-        .eq('property_id', propertyId)
-        .select('id')
-        .maybeSingle();
-      if (error) throw error;
-      if (!updated) throw new Error('Penempatan penghuni tidak ditemukan atau tidak dapat diperbarui.');
+      if (assignmentMode === 'approve') {
+        await approveResidentRegistration(editingResident.id, {
+          room: String(room),
+          floor: String(floor),
+        });
+        setResidents((current) =>
+          current.map((resident) =>
+            resident.id === editingResident.id
+              ? {
+                  ...resident,
+                  room: String(room),
+                  floor: String(floor),
+                  requested_room: null,
+                  requested_floor: null,
+                  verification_status: 'approved',
+                }
+              : resident,
+          ),
+        );
+      } else {
+        const { supabase } = await verifySingleOwnerSession();
+        const { data: updated, error } = await supabase
+          .from('resident_details')
+          .update({ room: String(room), floor: String(floor) })
+          .eq('id', editingResident.id)
+          .eq('property_id', propertyId)
+          .select('id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!updated) throw new Error('Penempatan penghuni tidak ditemukan atau tidak dapat diperbarui.');
 
-      setResidents((current) => current.map((resident) => resident.id === editingResident.id
-        ? { ...resident, room: String(room), floor: String(floor) }
-        : resident));
+        setResidents((current) => current.map((resident) => resident.id === editingResident.id
+          ? { ...resident, room: String(room), floor: String(floor) }
+          : resident));
+      }
       setEditingResident(null);
     } catch (saveError) {
       setAssignmentError(getErrorMessage(saveError, 'Kamar dan lantai gagal diperbarui. Silakan coba lagi.'));
@@ -127,19 +187,59 @@ export default function OwnerRoomsScreen() {
     }
   };
 
+  const handleVacateRoomOnly = async () => {
+    if (!removalResident) return;
+    setIsProcessingRemoval(true);
+    setRemovalError(null);
+    try {
+      await vacateResidentRoom(removalResident.id);
+      setResidents((current) =>
+        current.map((resident) =>
+          resident.id === removalResident.id
+            ? { ...resident, room: null, floor: null }
+            : resident,
+        ),
+      );
+      setRemovalResident(null);
+    } catch (actionError) {
+      setRemovalError(getErrorMessage(actionError, 'Kamar penghuni gagal dikosongkan.'));
+    } finally {
+      setIsProcessingRemoval(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!removalResident) return;
+    setIsProcessingRemoval(true);
+    setRemovalError(null);
+    try {
+      await deleteResidentAccount(removalResident.id);
+      setResidents((current) => current.filter((resident) => resident.id !== removalResident.id));
+      setRemovalResident(null);
+    } catch (actionError) {
+      setRemovalError(getErrorMessage(actionError, 'Akun penghuni gagal dihapus.'));
+    } finally {
+      setIsProcessingRemoval(false);
+    }
+  };
+
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
-  const filteredResidents = residents.filter((resident) => [
+  const matchesSearch = (resident: Resident) => [
     resident.full_name,
     resident.email ?? '',
     resident.phone ?? '',
     resident.room ?? '',
     resident.floor ?? '',
+    resident.requested_room ?? '',
+    resident.requested_floor ?? '',
     resident.activity_status ?? '',
     resident.institution ?? '',
     resident.origin_address ?? '',
-  ].join(' ').toLocaleLowerCase().includes(normalizedSearch));
+  ].join(' ').toLocaleLowerCase().includes(normalizedSearch);
+  const filteredPendingResidents = pendingResidents.filter(matchesSearch);
+  const filteredResidents = approvedResidents.filter(matchesSearch);
   const occupiedRoomCount = new Set(
-    residents
+    approvedResidents
       .filter((resident) => resident.room && resident.floor)
       .map((resident) => `${resident.floor}:${resident.room}`),
   ).size;
@@ -154,6 +254,10 @@ export default function OwnerRoomsScreen() {
     </View>
     {loading ? <View style={styles.center}><ActivityIndicator size="large" color="#2563EB" /></View> : error ? <View style={styles.center}><Text style={styles.error}>{error}</Text><TouchableOpacity style={styles.retry} onPress={load}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity></View> : <ScrollView contentContainerStyle={styles.content}>
       <OwnerRoomStats occupiedCount={occupiedRoomCount} />
+      <View style={styles.vacantSummaryCard}>
+        <Text style={styles.vacantSummaryText}>Kamar kosong tersedia</Text>
+        <Text style={styles.vacantSummaryCount}>{vacantRoomCount} / {registeredRoomCount}</Text>
+      </View>
       <View style={styles.searchBox}>
         <Search size={17} color="#64748B" />
         <TextInput
@@ -172,28 +276,82 @@ export default function OwnerRoomsScreen() {
           </TouchableOpacity>
         ) : null}
       </View>
+      {filteredPendingResidents.length > 0 ? (
+        <View style={styles.pendingSection}>
+          <View style={styles.pendingSectionHeader}>
+            <Clock3 size={16} color="#B45309" />
+            <Text style={styles.pendingSectionTitle}>Menunggu verifikasi ({filteredPendingResidents.length})</Text>
+          </View>
+          {filteredPendingResidents.map((resident) => (
+            <View key={resident.id} style={styles.pendingCard}>
+              <View style={styles.pendingHeaderRow}>
+                <View style={styles.pendingIcon}><Clock3 size={18} color="#B45309" /></View>
+                <View style={styles.residentInfo}>
+                  <Text style={styles.roomName}>{resident.full_name}</Text>
+                  <Text style={styles.pendingRoomText}>
+                    Pilihan: Kamar {resident.requested_room ?? resident.room ?? '—'} · Lantai {resident.requested_floor ?? resident.floor ?? '—'}
+                  </Text>
+                  <Text style={styles.residentDetail}>{resident.activity_status || 'Pekerjaan belum diisi'}{resident.institution ? ` · ${resident.institution}` : ''}</Text>
+                  <View style={styles.residentContact}><Mail size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.email || 'Alamat surel belum diisi'}</Text></View>
+                  <View style={styles.residentContact}><Phone size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.phone || 'Nomor telepon belum diisi'}</Text></View>
+                  <View style={styles.residentContact}><MapPin size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.origin_address || 'Alamat asal belum diisi'}</Text></View>
+                </View>
+              </View>
+              <View style={styles.pendingActions}>
+                <TouchableOpacity
+                  style={styles.rejectButton}
+                  onPress={() => openRemovalModal(resident)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Tolak pendaftaran ${resident.full_name}`}>
+                  <X size={15} color="#B91C1C" />
+                  <Text style={styles.rejectButtonText}>Tolak</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.approveButton}
+                  onPress={() => openAssignmentEditor(resident, 'approve')}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Verifikasi dan terima ${resident.full_name}`}>
+                  <CheckCircle2 size={15} color="#FFFFFF" />
+                  <Text style={styles.approveButtonText}>Verifikasi & Terima</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
       <Text style={styles.sectionTitle}>Daftar penghuni ({filteredResidents.length})</Text>
       {filteredResidents.map((resident) => (
         <View key={resident.id} style={styles.residentCard}>
           <View style={styles.roomIcon}><User size={18} color="#2563EB" /></View>
           <View style={styles.residentInfo}>
             <Text style={styles.roomName}>{resident.full_name}</Text>
-            <Text style={styles.sub}>Kamar {resident.room ?? '—'} · Lantai {resident.floor ?? '—'}</Text>
+            <Text style={styles.sub}>
+              {resident.room && resident.floor ? `Kamar ${resident.room} · Lantai ${resident.floor}` : 'Belum menempati kamar (kosong)'}
+            </Text>
             <Text style={styles.residentDetail}>{resident.activity_status || 'Pekerjaan belum diisi'}{resident.institution ? ` · ${resident.institution}` : ''}</Text>
             <View style={styles.residentContact}><Mail size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.email || 'Alamat surel belum diisi'}</Text></View>
             <TouchableOpacity style={styles.residentContact} disabled={!resident.phone} onPress={() => resident.phone && void Linking.openURL('tel:' + resident.phone.replace(/[^+0-9]/g, ''))} accessibilityRole="button" accessibilityLabel={'Telepon ' + resident.full_name}><Phone size={13} color={resident.phone ? "#2563EB" : "#64748B"}/><Text style={styles.residentDetail}>{resident.phone || 'Nomor telepon belum diisi'}{resident.phone ? ' | Tekan untuk menelepon' : ''}</Text></TouchableOpacity>
             <View style={styles.residentContact}><MapPin size={13} color="#64748B"/><Text style={styles.residentDetail}>{resident.origin_address || 'Alamat asal belum diisi'}</Text></View>
           </View>
-          <TouchableOpacity
-            style={styles.editResidentButton}
-            onPress={() => openAssignmentEditor(resident)}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit kamar dan lantai ${resident.full_name}`}>
-            <Pencil size={16} color="#2563EB" />
-          </TouchableOpacity>
+          <View style={styles.cardActionColumn}>
+            <TouchableOpacity
+              style={styles.editResidentButton}
+              onPress={() => openAssignmentEditor(resident, 'edit')}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit kamar dan lantai ${resident.full_name}`}>
+              <Pencil size={16} color="#2563EB" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.deleteResidentButton}
+              onPress={() => openRemovalModal(resident)}
+              accessibilityRole="button"
+              accessibilityLabel={`Keluarkan atau hapus akun ${resident.full_name}`}>
+              <Trash2 size={16} color="#DC2626" />
+            </TouchableOpacity>
+          </View>
         </View>
       ))}
-      {residents.length === 0 ? <View style={styles.empty}><User size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Belum ada penghuni terdaftar</Text><Text style={styles.sub}>Penghuni akan muncul di sini setelah mendaftar dengan nama kos yang sama.</Text></View> : filteredResidents.length === 0 ? <View style={styles.empty}><Search size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Penghuni tidak ditemukan</Text><Text style={styles.sub}>Coba nama, kamar, atau kata kunci lain.</Text></View> : null}
+      {approvedResidents.length === 0 ? <View style={styles.empty}><User size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Belum ada penghuni aktif</Text><Text style={styles.sub}>Penghuni yang sudah diverifikasi akan muncul di sini.</Text></View> : filteredResidents.length === 0 ? <View style={styles.empty}><Search size={28} color="#94A3B8"/><Text style={styles.emptyTitle}>Penghuni tidak ditemukan</Text><Text style={styles.sub}>Coba nama, kamar, atau kata kunci lain.</Text></View> : null}
     </ScrollView>}
     <Modal
       visible={editingResident !== null}
@@ -204,7 +362,9 @@ export default function OwnerRoomsScreen() {
       }}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Ubah Kamar &amp; Lantai</Text>
+          <Text style={styles.modalTitle}>
+            {assignmentMode === 'approve' ? 'Verifikasi & Tetapkan Kamar' : 'Ubah Kamar & Lantai'}
+          </Text>
           {editingResident ? <Text style={styles.modalDescription}>{editingResident.full_name}</Text> : null}
           <Text style={styles.fieldLabel}>Nomor kamar</Text>
           <TextInput
@@ -240,7 +400,69 @@ export default function OwnerRoomsScreen() {
               onPress={() => void saveAssignment()}
               disabled={isSavingAssignment}
               accessibilityRole="button">
-              {isSavingAssignment ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.saveButtonText}>Simpan</Text>}
+              {isSavingAssignment ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveButtonText}>
+                  {assignmentMode === 'approve' ? 'Verifikasi & Terima' : 'Simpan'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+    <Modal
+      visible={removalResident !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        if (!isProcessingRemoval) setRemovalResident(null);
+      }}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>
+            {removalResident?.verification_status === 'pending'
+              ? 'Tolak Pendaftaran?'
+              : 'Penghuni Keluar / Hapus Akun?'}
+          </Text>
+          {removalResident ? (
+            <Text style={styles.modalDescription}>
+              {removalResident.verification_status === 'pending'
+                ? `Pendaftaran ${removalResident.full_name} akan ditolak dan akunnya dihapus.`
+                : `Akun ${removalResident.full_name} akan dihapus permanen${removalResident.room && removalResident.floor ? ` dan Kamar ${removalResident.room} Lantai ${removalResident.floor} akan otomatis menjadi kosong.` : '.'}`}
+            </Text>
+          ) : null}
+          {removalError ? <Text style={styles.error}>{removalError}</Text> : null}
+          {removalResident && removalResident.verification_status !== 'pending' && removalResident.room && removalResident.floor ? (
+            <TouchableOpacity
+              style={styles.vacateOnlyButton}
+              onPress={() => void handleVacateRoomOnly()}
+              disabled={isProcessingRemoval}
+              accessibilityRole="button">
+              <Text style={styles.vacateOnlyText}>Kosongkan Kamar Saja (Simpan Akun)</Text>
+            </TouchableOpacity>
+          ) : null}
+          <View style={styles.modalActions}>
+            <TouchableOpacity
+              style={styles.cancelButton}
+              onPress={() => setRemovalResident(null)}
+              disabled={isProcessingRemoval}
+              accessibilityRole="button">
+              <Text style={styles.cancelText}>Batal</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.dangerButton}
+              onPress={() => void handleDeleteAccount()}
+              disabled={isProcessingRemoval}
+              accessibilityRole="button">
+              {isProcessingRemoval ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.saveButtonText}>
+                  {removalResident?.verification_status === 'pending' ? 'Tolak & Hapus' : 'Hapus Akun'}
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -287,7 +509,27 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: 6, fontSize: 14, fontWeight: '800', color: '#0F172A' },
   residentCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14 },
   residentInfo: { flex: 1, gap: 5 },
+  vacantSummaryCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' },
+  vacantSummaryText: { fontSize: 12, fontWeight: '700', color: '#065F46' },
+  vacantSummaryCount: { fontSize: 13, fontWeight: '800', color: '#047857' },
+  pendingSection: { gap: 8, marginTop: 4 },
+  pendingSectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pendingSectionTitle: { fontSize: 14, fontWeight: '800', color: '#92400E' },
+  pendingCard: { padding: 14, gap: 12, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 14 },
+  pendingHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  pendingIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#FEF3C7' },
+  pendingRoomText: { fontSize: 12, fontWeight: '700', color: '#B45309' },
+  pendingActions: { flexDirection: 'row', gap: 8 },
+  rejectButton: { flex: 1, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 10, backgroundColor: '#FEE2E2', borderWidth: 1, borderColor: '#FECACA' },
+  rejectButtonText: { fontSize: 12, fontWeight: '800', color: '#B91C1C' },
+  approveButton: { flex: 2, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 10, backgroundColor: '#16A34A' },
+  approveButtonText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+  cardActionColumn: { gap: 8, alignItems: 'center' },
   editResidentButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#EFF6FF' },
+  deleteResidentButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#FEF2F2' },
+  vacateOnlyButton: { minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', paddingHorizontal: 12 },
+  vacateOnlyText: { color: '#B45309', fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  dangerButton: { minHeight: 44, flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#DC2626' },
   residentDetail: { flexShrink: 1, color: '#64748B', fontSize: 12, lineHeight: 17 },
   residentContact: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   roomIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#EFF6FF' },

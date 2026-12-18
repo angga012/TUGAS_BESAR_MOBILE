@@ -6,7 +6,7 @@ import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getSupabase } from '../services/supabase';
 import { notifyAppEvent } from '../services/notification';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
+import { isMissingVerificationColumnError, verifySingleOwnerSession } from '../services/supabaseAuth';
 import { createPaymentProofSignedUrl, paymentProofErrorMessage } from '../services/paymentProof';
 import {
   findUnpaidResidentsForMonth,
@@ -18,7 +18,7 @@ import {
 } from '../services/paymentReminder';
 import { formatLocalizedDate, translateText, useLanguage, useLocalizedAlert } from '../services/localization';
 
-type Resident = { id: string; full_name: string; room: string | null; floor: string | null };
+type Resident = { id: string; full_name: string; room: string | null; floor: string | null; verification_status?: string | null };
 type Invoice = { id: string; resident_id: string; period: string; total: number; due_date: string; status: 'unpaid' | 'pending' | 'paid'; description: string | null; created_at: string; updated_at?: string | null };
 type Confirmation = { invoice_id: string; resident_id: string; submitted_at: string; proof_path: string | null; proofUrl?: string | null };
 
@@ -76,9 +76,24 @@ export default function OwnerPaymentsScreen() {
       if (propertyError) throw propertyError;
       if (!property) throw new Error('Properti kos belum terhubung dengan akun pemilik.');
 
-      const { data: residentRows, error: residentError } = await supabase.from('resident_details').select('id, full_name, room, floor').eq('property_id', property.id).order('room');
+      let { data: residentRows, error: residentError } = await supabase
+        .from('resident_details')
+        .select('id, full_name, room, floor, verification_status')
+        .eq('property_id', property.id)
+        .order('room');
+      if (residentError && isMissingVerificationColumnError(residentError)) {
+        const fallback = await supabase
+          .from('resident_details')
+          .select('id, full_name, room, floor')
+          .eq('property_id', property.id)
+          .order('room');
+        residentRows = fallback.data as typeof residentRows;
+        residentError = fallback.error;
+      }
       if (residentError) throw residentError;
-      const residentList = (residentRows ?? []) as Resident[];
+      const residentList = ((residentRows ?? []) as Resident[]).filter(
+        (resident) => !resident.verification_status || resident.verification_status === 'approved',
+      );
       setResidents(residentList);
       const residentIds = residentList.map((resident) => resident.id);
       if (residentIds.length === 0) {

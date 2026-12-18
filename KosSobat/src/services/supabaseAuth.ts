@@ -33,6 +33,30 @@ export function explainSignupError(message?: string | null): string {
   return message;
 }
 
+export const RESIDENT_PENDING_VERIFICATION_MESSAGE =
+  'Akun Anda sedang menunggu verifikasi dari pemilik kos. Hubungi pemilik agar akun disetujui sebelum masuk.';
+export const RESIDENT_REJECTED_VERIFICATION_MESSAGE =
+  'Pendaftaran akun Anda ditolak oleh pemilik kos.';
+
+export function isMissingVerificationColumnError(
+  error: { message?: string | null; code?: string | null } | null | undefined,
+): boolean {
+  const message = error?.message?.toLowerCase() ?? '';
+  return (
+    message.includes('verification_status') &&
+    (message.includes('does not exist') ||
+      message.includes('column') ||
+      error?.code === '42703' ||
+      error?.code === 'PGRST204')
+  );
+}
+
+export function getVerificationBlockMessage(status?: string | null): string | null {
+  if (status === 'pending') return RESIDENT_PENDING_VERIFICATION_MESSAGE;
+  if (status === 'rejected') return RESIDENT_REJECTED_VERIFICATION_MESSAGE;
+  return null;
+}
+
 function normalizeRoomField(value?: string | null): string | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
@@ -133,7 +157,11 @@ export async function registerApi(payload: {
 
   if (error) throw new Error(explainSignupError(error.message));
   if (!data.user) throw new Error('Supabase tidak mengembalikan data akun.');
-  return { user: data.user, hasSession: Boolean(data.session) };
+  // Penghuni baru wajib menunggu verifikasi pemilik sebelum bisa masuk ke aplikasi.
+  if (data.session && typeof supabase.auth?.signOut === 'function') {
+    await supabase.auth.signOut();
+  }
+  return { user: data.user, hasSession: false, requiresOwnerVerification: true };
 }
 
 export async function resendSignupConfirmation(email: string) {
@@ -159,16 +187,36 @@ export async function loginApi(payload: {
   if (error) throw error;
   if (!data.user) throw new Error('Supabase tidak mengembalikan data pengguna.');
 
-  const { data: profile, error: profileError } = await supabase
+  let { data: profile, error: profileError } = await supabase
     .from('users')
-    .select('role')
+    .select('role, verification_status')
     .eq('id', data.user.id)
     .single();
 
-  if (profileError || profile.role !== payload.role) {
+  if (profileError && isMissingVerificationColumnError(profileError)) {
+    const fallback = await supabase
+      .from('users')
+      .select('role')
+      .eq('id', data.user.id)
+      .single();
+    profile = fallback.data as typeof profile;
+    profileError = fallback.error;
+  }
+
+  if (profileError || !profile || profile.role !== payload.role) {
     await supabase.auth.signOut();
     if (profileError) throw profileError;
     throw new Error('Akun ini tidak memiliki akses untuk peran yang dipilih.');
+  }
+
+  if (payload.role === 'penghuni') {
+    const blockMessage = getVerificationBlockMessage(
+      (profile as { verification_status?: string | null }).verification_status,
+    );
+    if (blockMessage) {
+      await supabase.auth.signOut();
+      throw new Error(blockMessage);
+    }
   }
 
   if (payload.role === 'pemilik' && !isAllowedOwnerEmail(data.user.email)) {
@@ -215,4 +263,36 @@ export async function verifySingleOwnerSession() {
     ownerPhone: profileRow?.phone ?? auth.user.user_metadata?.phone ?? '',
     propertyId: userRow?.property_id ?? null,
   };
+}
+
+export async function approveResidentRegistration(
+  residentId: string,
+  options?: { room?: string | null; floor?: string | null },
+) {
+  const { supabase } = await verifySingleOwnerSession();
+  const { data, error } = await supabase.rpc('approve_resident_registration', {
+    p_resident_id: residentId,
+    p_room: options?.room ?? null,
+    p_floor: options?.floor ?? null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function vacateResidentRoom(residentId: string) {
+  const { supabase } = await verifySingleOwnerSession();
+  const { data, error } = await supabase.rpc('vacate_resident_room', {
+    p_resident_id: residentId,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteResidentAccount(residentId: string) {
+  const { supabase } = await verifySingleOwnerSession();
+  const { data, error } = await supabase.rpc('delete_resident_account', {
+    p_resident_id: residentId,
+  });
+  if (error) throw error;
+  return data;
 }

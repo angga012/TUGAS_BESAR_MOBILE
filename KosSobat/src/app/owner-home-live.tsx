@@ -7,7 +7,7 @@ import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
+import { isMissingVerificationColumnError, verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
   findUnpaidResidentsForMonth,
   getCurrentMonthContext,
@@ -36,6 +36,7 @@ export default function OwnerHomeScreen() {
   const [totalIncome, setTotalIncome] = useState(0);
   const [paidInvoiceCount, setPaidInvoiceCount] = useState(0);
   const [unpaidReminders, setUnpaidReminders] = useState<UnpaidResidentReminder[]>([]);
+  const [pendingVerificationCount, setPendingVerificationCount] = useState(0);
   const { hasUnread, unreadCount } = useNotificationFeed({ markSeenOnFocus: false });
   const { unreadCount: unreadChatCount } = useUnreadMessages();
   const [loading, setLoading] = useState(true);
@@ -63,12 +64,31 @@ export default function OwnerHomeScreen() {
         setTotalIncome(0);
         setPaidInvoiceCount(0);
         setUnpaidReminders([]);
+        setPendingVerificationCount(0);
       } else {
-        const { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+        let { data: residents, error: residentsError } = await supabase.from('resident_details')
+          .select('id, full_name, room, floor, verification_status').eq('property_id', data.id).order('room');
+        if (residentsError && isMissingVerificationColumnError(residentsError)) {
+          const fallback = await supabase.from('resident_details')
+            .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+          residents = fallback.data as typeof residents;
+          residentsError = fallback.error;
+        }
         if (residentsError) throw residentsError;
-        const residentList = (residents ?? []) as ReminderResident[];
-        const occupiedCount = Math.min(residentList.length, data.room_count);
+        const rawResidents = (residents ?? []) as (ReminderResident & { verification_status?: string | null })[];
+        const residentList = rawResidents.filter(
+          (resident) => !resident.verification_status || resident.verification_status === 'approved',
+        );
+        const pendingCount = rawResidents.filter(
+          (resident) => resident.verification_status === 'pending',
+        ).length;
+        setPendingVerificationCount(pendingCount);
+        const occupiedSet = new Set(
+          residentList
+            .filter((resident) => resident.room && resident.floor)
+            .map((resident) => `${resident.floor}:${resident.room}`),
+        );
+        const occupiedCount = Math.min(occupiedSet.size, data.room_count);
         setOccupiedRoomCount(occupiedCount);
         setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
         const residentIds = residentList.map((resident) => resident.id);
@@ -183,6 +203,22 @@ export default function OwnerHomeScreen() {
               </View>
             </View>
 
+            {pendingVerificationCount > 0 ? (
+              <TouchableOpacity
+                style={styles.verificationBanner}
+                activeOpacity={0.85}
+                onPress={() => router.push('/owner-rooms')}
+                accessibilityRole="button"
+                accessibilityLabel="Verifikasi pendaftar penghuni baru">
+                <View style={styles.verificationIcon}><Users size={18} color="#1D4ED8" /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.verificationTitle}>Verifikasi Penghuni Baru ({pendingVerificationCount})</Text>
+                  <Text style={styles.verificationSub}>Ketuk untuk menyetujui atau menolak pendaftaran masuk kos.</Text>
+                </View>
+                <ChevronRight size={17} color="#1D4ED8" />
+              </TouchableOpacity>
+            ) : null}
+
             {unpaidReminders.length > 0 ? (
               <View style={styles.reminderCard}>
                 <View style={styles.reminderTop}>
@@ -294,6 +330,10 @@ const styles = StyleSheet.create({
   reminderItem: { color: '#78350F', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   reminderButton: { marginTop: 4, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 11, backgroundColor: '#D97706' },
   reminderButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  verificationBanner: { flexDirection: 'row', alignItems: 'center', gap: 11, padding: 14, borderRadius: 16, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
+  verificationIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#DBEAFE', alignItems: 'center', justifyContent: 'center' },
+  verificationTitle: { color: '#1E3A8A', fontSize: 13, fontWeight: '800' },
+  verificationSub: { marginTop: 2, color: '#1D4ED8', fontSize: 11, lineHeight: 16 },
   section: { gap: 10 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { color: '#0F172A', fontSize: 16, fontWeight: '900' },

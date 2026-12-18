@@ -1,5 +1,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
+export type VerificationStatus = 'pending' | 'approved' | 'rejected';
+
 type Table<Row, Required extends keyof Row = never> = {
   Row: Row;
   Insert: Partial<Row> & Pick<Row, Required>;
@@ -19,6 +21,7 @@ export type Database = {
         floor: string | null;
         boarding_house_name: string | null;
         property_id: string | null;
+        verification_status?: VerificationStatus | null;
         created_at: string;
       }, 'id' | 'role' | 'name'>;
       properties: Table<{
@@ -50,6 +53,7 @@ export type Database = {
         floor: string | null;
         boarding_house_name: string | null;
         property_id: string | null;
+        verification_status?: VerificationStatus | null;
         created_at: string;
       }, 'id' | 'email' | 'full_name' | 'role'>;
       resident_details: Table<{
@@ -61,6 +65,9 @@ export type Database = {
         origin_address: string | null;
         room: string | null;
         floor: string | null;
+        requested_room?: string | null;
+        requested_floor?: string | null;
+        verification_status?: VerificationStatus | null;
         activity_status: string | null;
         institution: string | null;
         created_at: string;
@@ -122,6 +129,31 @@ export type Database = {
           p_floor?: string | null;
         };
         Returns: { available: boolean; message: string | null };
+      };
+      approve_resident_registration: {
+        Args: {
+          p_resident_id: string;
+          p_room?: string | null;
+          p_floor?: string | null;
+        };
+        Returns: {
+          id: string;
+          verification_status: VerificationStatus;
+          room: string | null;
+          floor: string | null;
+        };
+      };
+      vacate_resident_room: {
+        Args: {
+          p_resident_id: string;
+        };
+        Returns: { vacated: boolean; id: string };
+      };
+      delete_resident_account: {
+        Args: {
+          p_resident_id: string;
+        };
+        Returns: { deleted: boolean; id: string };
       };
     };
     Enums: Record<string, never>;

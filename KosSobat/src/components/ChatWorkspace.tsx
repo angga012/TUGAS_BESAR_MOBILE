@@ -14,7 +14,7 @@ import { Text, TextInput, TouchableOpacity } from './typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { markChatAsSeen } from '../services/chatBadge';
 import { getSupabase } from '../services/supabase';
-import { getConfiguredOwnerEmail, isAllowedOwnerEmail } from '../services/supabaseAuth';
+import { getConfiguredOwnerEmail, isAllowedOwnerEmail, isMissingVerificationColumnError } from '../services/supabaseAuth';
 import { formatLocalizedDate, useLanguage } from '../services/localization';
 
 type Role = 'penghuni' | 'pemilik';
@@ -25,6 +25,7 @@ interface ChatMember {
   full_name: string;
   role: Role;
   room: string | null;
+  verification_status?: string | null;
 }
 
 interface ChatMessage {
@@ -70,9 +71,25 @@ export function ChatWorkspace({ role }: { role: Role }) {
         if (authError) throw authError;
         if (!authData.user) throw new Error('Silakan masuk untuk membuka percakapan.');
 
+        const loadContacts = async () => {
+          const result = await supabase
+            .from('users')
+            .select('id, full_name, role, room, verification_status')
+            .neq('id', authData.user.id)
+            .order('full_name');
+          if (result.error && isMissingVerificationColumnError(result.error)) {
+            return supabase
+              .from('users')
+              .select('id, full_name, role, room')
+              .neq('id', authData.user.id)
+              .order('full_name');
+          }
+          return result;
+        };
+
         const [myProfileResult, contactsResult] = await Promise.all([
           supabase.from('users').select('id, full_name, role, room').eq('id', authData.user.id).single(),
-          supabase.from('users').select('id, full_name, role, room').neq('id', authData.user.id).order('full_name'),
+          loadContacts(),
         ]);
 
         if (myProfileResult.error) throw myProfileResult.error;
@@ -102,7 +119,12 @@ export function ChatWorkspace({ role }: { role: Role }) {
         if (!isActive) return;
         setUserId(authData.user.id);
         setMyName(myProfileResult.data.full_name);
-        const availableMembers = (contactsResult.data ?? []) as ChatMember[];
+        const availableMembers = ((contactsResult.data ?? []) as ChatMember[]).filter(
+          (member) =>
+            member.role !== 'penghuni' ||
+            !member.verification_status ||
+            member.verification_status === 'approved',
+        );
         const configuredOwnerEmail = getConfiguredOwnerEmail();
         const roleContacts = availableMembers.filter((member) => member.role === contactRole);
         const availableContacts = contactRole === 'pemilik' && roleContacts.length > 1 && !configuredOwnerEmail

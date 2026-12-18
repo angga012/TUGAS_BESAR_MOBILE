@@ -14,6 +14,7 @@ import { Text, TextInput, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
 import { getSupabase } from '../services/supabase';
+import { isMissingVerificationColumnError } from '../services/supabaseAuth';
 
 type Resident = {
   id: string;
@@ -21,6 +22,7 @@ type Resident = {
   room: string | null;
   origin_address: string | null;
   institution: string | null;
+  verification_status?: string | null;
 };
 
 export default function ExploreRoomsScreen() {
@@ -42,15 +44,29 @@ export default function ExploreRoomsScreen() {
       if (authError) throw authError;
       if (!authData.user) throw new Error('Silakan masuk untuk melihat daftar penghuni.');
 
-      const { data, error: residentsError } = await supabase
+      let { data, error: residentsError } = await supabase
         .from('users')
-        .select('id, full_name, room, origin_address, institution')
+        .select('id, full_name, room, origin_address, institution, verification_status')
         .eq('role', 'penghuni')
         .neq('id', authData.user.id)
         .order('full_name', { ascending: true });
 
+      if (residentsError && isMissingVerificationColumnError(residentsError)) {
+        const fallback = await supabase
+          .from('users')
+          .select('id, full_name, room, origin_address, institution')
+          .eq('role', 'penghuni')
+          .neq('id', authData.user.id)
+          .order('full_name', { ascending: true });
+        data = fallback.data as typeof data;
+        residentsError = fallback.error;
+      }
+
       if (residentsError) throw residentsError;
-      setResidents((data ?? []) as Resident[]);
+      const verifiedResidents = ((data ?? []) as Resident[]).filter(
+        (resident) => !resident.verification_status || resident.verification_status === 'approved',
+      );
+      setResidents(verifiedResidents);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Data penghuni gagal dimuat.');
     } finally {
