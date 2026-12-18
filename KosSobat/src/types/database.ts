@@ -114,7 +114,16 @@ export type Database = {
       }, 'sender_id' | 'content'>;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      check_resident_room_availability: {
+        Args: {
+          p_boarding_house_name?: string | null;
+          p_room?: string | null;
+          p_floor?: string | null;
+        };
+        Returns: { available: boolean; message: string | null };
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

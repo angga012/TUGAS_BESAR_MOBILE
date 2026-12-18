@@ -228,6 +228,7 @@ export default function OwnerHomeScreen() {
             <Building2 size={30} color="#94A3B8" />
             <Text style={styles.cardTitle}>Properti belum tersedia</Text>
             <Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
           </View>
         )}
         <View style={{ height: 14 }} />

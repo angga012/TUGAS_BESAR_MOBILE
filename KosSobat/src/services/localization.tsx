@@ -402,6 +402,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   'Kirim ulang surel konfirmasi': 'Resend confirmation email',
   'Pendaftaran berhasil. Verifikasi alamat surel Anda terlebih dahulu, lalu masuk dengan akun baru.': 'Registration successful. Verify your email address, then sign in with your new account.',
   'Silakan periksa alamat surel/nomor telepon dan kata sandi Anda.': 'Check your email address or phone number and password.',
+  'Pendaftaran ditolak oleh database Supabase. Pastikan nomor kamar dan lantai masih kosong dan sesuai kapasitas properti, lalu coba lagi. Detail teknis tersedia di Supabase Dashboard → Logs.': 'Registration was rejected by the Supabase database. Make sure the room and floor are still vacant and within the property capacity, then try again. Technical details are available in Supabase Dashboard → Logs.',
   'Alamat surel belum dikonfirmasi. Buka surel konfirmasi dari Supabase sebelum masuk.': 'Your email address is not confirmed. Open the confirmation email from Supabase before signing in.',
   'Surel konfirmasi dikirim ulang. Periksa kotak masuk dan folder sampah.': 'Confirmation email resent. Check your inbox and spam folder.',
   'Gagal mengirim ulang surel konfirmasi.': 'Could not resend confirmation email.',
