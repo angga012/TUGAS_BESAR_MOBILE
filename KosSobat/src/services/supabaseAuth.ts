@@ -22,6 +22,31 @@ export interface AddressPartsPayload {
   postalCode?: string;
 }
 
+export const SIGNUP_DATABASE_ERROR_MESSAGE =
+  'Pendaftaran ditolak oleh database Supabase. Pastikan nomor kamar dan lantai masih kosong dan sesuai kapasitas properti, lalu coba lagi. Detail teknis tersedia di Supabase Dashboard → Logs.';
+
+export function explainSignupError(message?: string | null): string {
+  if (!message) return SIGNUP_DATABASE_ERROR_MESSAGE;
+  if (message.toLowerCase().includes('database error saving new user')) {
+    return SIGNUP_DATABASE_ERROR_MESSAGE;
+  }
+  return message;
+}
+
+function normalizeRoomField(value?: string | null): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  if (/^[0-9]+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? String(parsed) : trimmed;
+  }
+  const parsed = Number(trimmed);
+  if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed >= 0) {
+    return String(parsed);
+  }
+  return trimmed;
+}
+
 export async function registerApi(payload: {
   email: string;
   password: string;
@@ -47,8 +72,31 @@ export async function registerApi(payload: {
 
   const normalizedOriginAddress = payload.originAddress?.trim() || null;
   const normalizedPropertyAddress = payload.propertyAddress?.trim() || null;
+  const normalizedRoom = normalizeRoomField(payload.room);
+  const normalizedFloor = normalizeRoomField(payload.floor);
+  const supabase = getSupabase();
 
-  const { data, error } = await getSupabase().auth.signUp({
+  if (typeof supabase.rpc === 'function' && normalizedRoom && normalizedFloor) {
+    let availability: { available?: boolean; message?: string | null } | null = null;
+    try {
+      const { data, error } = await supabase.rpc('check_resident_room_availability', {
+        p_boarding_house_name: payload.boardingHouseName?.trim() || null,
+        p_room: normalizedRoom,
+        p_floor: normalizedFloor,
+      });
+      if (!error && data) {
+        availability = (Array.isArray(data) ? data[0] : data) as typeof availability;
+      }
+    } catch {
+      // RPC preflight opsional: bila migration belum dijalankan atau offline, biarkan signUp menangani.
+      availability = null;
+    }
+    if (availability?.available === false) {
+      throw new Error(availability.message || SIGNUP_DATABASE_ERROR_MESSAGE);
+    }
+  }
+
+  const { data, error } = await supabase.auth.signUp({
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
     options: {
@@ -71,8 +119,8 @@ export async function registerApi(payload: {
           : null,
         activity_status: payload.activityStatus?.trim() || null,
         institution: payload.institution?.trim() || null,
-        room: payload.room?.trim() || null,
-        floor: payload.floor || null,
+        room: normalizedRoom,
+        floor: normalizedFloor,
         boarding_house_name: payload.boardingHouseName?.trim() || null,
         property_address: normalizedPropertyAddress,
         property_type: payload.propertyType || null,
@@ -83,7 +131,7 @@ export async function registerApi(payload: {
     },
   });
 
-  if (error) throw error;
+  if (error) throw new Error(explainSignupError(error.message));
   if (!data.user) throw new Error('Supabase tidak mengembalikan data akun.');
   return { user: data.user, hasSession: Boolean(data.session) };
 }
