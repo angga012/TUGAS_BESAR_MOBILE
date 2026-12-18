@@ -1,12 +1,13 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { AlertTriangle, Bell, Building2, CheckCircle2, ChevronRight, ClipboardList, Home, Megaphone, MessageSquare, Receipt, RefreshCw, User, Users } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, RefreshControl, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { BlueBadge } from '../components/BlueBadge';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
+import { getSupabase } from '../services/supabase';
 import { verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
   findUnpaidResidentsForMonth,
@@ -41,70 +42,137 @@ export default function OwnerHomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hasLoadedRef = useRef(false);
+  const isFetchingRef = useRef(false);
+  const pendingSilentRef = useRef(false);
 
-  const load = useCallback(async (refresh = false) => {
-    if (refresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
+  const load = useCallback(async (refresh = false, silent = false) => {
+    if (isFetchingRef.current) {
+      if (silent) pendingSilentRef.current = true;
+      return;
+    }
+    isFetchingRef.current = true;
     try {
-      const { supabase, user, ownerName: verifiedOwnerName } = await verifySingleOwnerSession();
-      setOwnerName(verifiedOwnerName);
-      const { data, error: propertyError } = await supabase.from('properties')
-        .select('id, name, address, type, room_count, floor_count')
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (propertyError) throw propertyError;
-      setProperty(data);
-      if (!data) {
-        setOccupiedRoomCount(0);
-        setVacantRoomCount(0);
-        setTotalIncome(0);
-        setPaidInvoiceCount(0);
-        setUnpaidReminders([]);
-      } else {
-        const { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
-        if (residentsError) throw residentsError;
-        const residentList = (residents ?? []) as ReminderResident[];
-        const occupiedCount = Math.min(residentList.length, data.room_count);
-        setOccupiedRoomCount(occupiedCount);
-        setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
-        const residentIds = residentList.map((resident) => resident.id);
-        if (!residentIds.length) {
-          setTotalIncome(0);
-          setPaidInvoiceCount(0);
-          setUnpaidReminders([]);
-        } else {
-          const { data: allInvoices, error: invoicesError } = await supabase.from('invoices')
-            .select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds);
-          if (invoicesError) throw invoicesError;
-          const invoiceList = (allInvoices ?? []) as ReminderInvoice[];
-          const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
-          setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
-          setPaidInvoiceCount(paid.length);
+      let currentRefresh = refresh;
+      let currentSilent = silent;
+      do {
+        pendingSilentRef.current = false;
+        if (currentRefresh) setRefreshing(true);
+        else if (!currentSilent && !hasLoadedRef.current) setLoading(true);
+        if (!currentSilent) setError(null);
+        try {
+          const { supabase, user, ownerName: verifiedOwnerName } = await verifySingleOwnerSession();
+          setOwnerName(verifiedOwnerName);
+          const { data, error: propertyError } = await supabase.from('properties')
+            .select('id, name, address, type, room_count, floor_count')
+            .eq('owner_id', user.id)
+            .order('created_at', { ascending: true })
+            .limit(1)
+            .maybeSingle();
+          if (propertyError) throw propertyError;
+          setProperty(data);
+          if (!data) {
+            setOccupiedRoomCount(0);
+            setVacantRoomCount(0);
+            setTotalIncome(0);
+            setPaidInvoiceCount(0);
+            setUnpaidReminders([]);
+          } else {
+            const { data: residents, error: residentsError } = await supabase.from('resident_details')
+              .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+            if (residentsError) throw residentsError;
+            const residentList = (residents ?? []) as ReminderResident[];
+            const occupiedCount = Math.min(residentList.length, data.room_count);
+            setOccupiedRoomCount(occupiedCount);
+            setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
+            const residentIds = residentList.map((resident) => resident.id);
+            if (!residentIds.length) {
+              setTotalIncome(0);
+              setPaidInvoiceCount(0);
+              setUnpaidReminders([]);
+            } else {
+              const { data: allInvoices, error: invoicesError } = await supabase.from('invoices')
+                .select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds);
+              if (invoicesError) throw invoicesError;
+              const invoiceList = (allInvoices ?? []) as ReminderInvoice[];
+              const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
+              setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
+              setPaidInvoiceCount(paid.length);
 
-          const invoiceIds = invoiceList.map((invoice) => invoice.id);
-          const { data: confirmations, error: confError } = invoiceIds.length
-            ? await supabase.from('payment_confirmations').select('invoice_id').in('invoice_id', invoiceIds)
-            : { data: [], error: null };
-          if (confError) throw confError;
-          const pendingIds = new Set((confirmations ?? []).map((item) => item.invoice_id));
-          const reminders = findUnpaidResidentsForMonth(residentList, invoiceList, pendingIds);
-          setUnpaidReminders(reminders);
-          void notifyOwnerUnpaidResidentsOncePerDay(reminders);
+              const invoiceIds = invoiceList.map((invoice) => invoice.id);
+              const { data: confirmations, error: confError } = invoiceIds.length
+                ? await supabase.from('payment_confirmations').select('invoice_id').in('invoice_id', invoiceIds)
+                : { data: [], error: null };
+              if (confError) throw confError;
+              const pendingIds = new Set((confirmations ?? []).map((item) => item.invoice_id));
+              const reminders = findUnpaidResidentsForMonth(residentList, invoiceList, pendingIds);
+              setUnpaidReminders(reminders);
+              void notifyOwnerUnpaidResidentsOncePerDay(reminders);
+            }
+          }
+          hasLoadedRef.current = true;
+        } catch (loadError) {
+          if (!currentSilent || !hasLoadedRef.current) {
+            setError(loadError instanceof Error ? loadError.message : 'Data properti gagal dimuat.');
+          }
+        } finally {
+          setLoading(false);
+          setRefreshing(false);
         }
-      }
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Data properti gagal dimuat.');
+        currentRefresh = false;
+        currentSilent = true;
+      } while (pendingSilentRef.current);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      pendingSilentRef.current = false;
+      isFetchingRef.current = false;
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load(false, hasLoadedRef.current);
+    }, [load]),
+  );
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const channel = typeof supabase.channel === 'function'
+      ? supabase
+        .channel(`owner-home-income-${channelId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
+          void load(false, true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
+          void load(false, true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'resident_details' }, () => {
+          void load(false, true);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'properties' }, () => {
+          void load(false, true);
+        })
+        .subscribe()
+      : null;
+
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void load(false, true);
+      }
+    });
+
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void load(false, true);
+      }
+    }, 10000);
+
+    return () => {
+      if (channel) void supabase.removeChannel(channel);
+      appStateSub.remove();
+      clearInterval(pollTimer);
+    };
+  }, [load]);
 
   const firstName = ownerName.trim().split(/\s+/)[0] || 'Pemilik';
   const monthLabel = getCurrentMonthContext().monthLabel;

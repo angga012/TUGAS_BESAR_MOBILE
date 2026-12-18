@@ -119,41 +119,76 @@ export default function BerandaPenghuniScreen() {
             </View>
 
             {/* 2. Card Tagihan Kos (Keuangan) */}
-            <View style={styles.billCard}>
-              <View style={styles.billHeaderRow}>
-                <View style={styles.billHeaderLeft}>
-                  <View style={styles.billIconBox}>
-                    <Wallet size={19} color="#FFFFFF" />
+            {(() => {
+              const hasInvoice = Boolean(data?.tagihanTerkini.id && data.tagihanTerkini.id !== '-');
+              const isPaid = hasInvoice && data?.tagihanTerkini.status === 'lunas';
+              const isPending = hasInvoice && data?.tagihanTerkini.status === 'menunggu_verifikasi';
+              return (
+                <View style={styles.billCard}>
+                  <View style={styles.billHeaderRow}>
+                    <View style={styles.billHeaderLeft}>
+                      <View style={styles.billIconBox}>
+                        <Wallet size={19} color="#FFFFFF" />
+                      </View>
+                      <View>
+                        <Text style={styles.billCategory}>KEUANGAN</Text>
+                        <Text style={styles.billTitle}>Tagihan Kos</Text>
+                      </View>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.dueDateBadge,
+                        isPaid && styles.paidStatusBadge,
+                        isPending && styles.pendingStatusBadge,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.dueDateText,
+                          isPaid && styles.paidStatusText,
+                          isPending && styles.pendingStatusText,
+                        ]}>
+                        {isPaid
+                          ? 'Sudah Lunas'
+                          : isPending
+                            ? 'Menunggu Verifikasi'
+                            : hasInvoice
+                              ? `Jatuh Tempo ${data?.tagihanTerkini.sisaHari ?? 0} Hari`
+                              : 'Belum ada tagihan'}
+                      </Text>
+                    </View>
                   </View>
-                  <View>
-                    <Text style={styles.billCategory}>KEUANGAN</Text>
-                    <Text style={styles.billTitle}>Tagihan Kos</Text>
+
+                  <View style={styles.billBottomRow}>
+                    {isPaid ? (
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={styles.paidNoticeTitle}>Pembayaran Lunas</Text>
+                        <Text style={styles.paidNoticeSubtitle}>Tidak ada tagihan yang perlu dibayar saat ini.</Text>
+                      </View>
+                    ) : isPending ? (
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={styles.pendingNoticeTitle}>Sudah Dibayar</Text>
+                        <Text style={styles.paidNoticeSubtitle}>Konfirmasi pembayaran sudah dikirim, menunggu verifikasi pemilik.</Text>
+                      </View>
+                    ) : (
+                      <View>
+                        <Text style={styles.billAmountLabel}>Total Perlu Dibayar</Text>
+                        <Text style={styles.billAmountValue}>
+                          {formatRupiah(data?.tagihanTerkini.total ?? 0)}
+                        </Text>
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      style={styles.detailBtn}
+                      activeOpacity={0.8}
+                      onPress={() => router.push('/payment')}>
+                      <Text style={styles.detailBtnText}>Lihat Detail ➔</Text>
+                    </TouchableOpacity>
                   </View>
                 </View>
-
-                <View style={styles.dueDateBadge}>
-                  <Text style={styles.dueDateText}>
-                    {data?.tagihanTerkini.id && data.tagihanTerkini.id !== '-' ? `Jatuh Tempo ${data.tagihanTerkini.sisaHari} Hari` : 'Belum ada tagihan'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.billBottomRow}>
-                <View>
-                  <Text style={styles.billAmountLabel}>Total Perlu Dibayar</Text>
-                  <Text style={styles.billAmountValue}>
-                    {formatRupiah(data?.tagihanTerkini.total ?? 0)}
-                  </Text>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.detailBtn}
-                  activeOpacity={0.8}
-                  onPress={() => router.push('/payment')}>
-                  <Text style={styles.detailBtnText}>Lihat Detail ➔</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+              );
+            })()}
 
             {/* 3. Menu (Grid 2x2) */}
             <View style={styles.sectionWrap}>
@@ -591,6 +626,33 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#DC2626',
+  },
+  paidStatusBadge: {
+    backgroundColor: '#DCFCE7',
+  },
+  paidStatusText: {
+    color: '#15803D',
+  },
+  pendingStatusBadge: {
+    backgroundColor: '#FEF3C7',
+  },
+  pendingStatusText: {
+    color: '#B45309',
+  },
+  paidNoticeTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  pendingNoticeTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  paidNoticeSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
   },
   billBottomRow: {
     flexDirection: 'row',

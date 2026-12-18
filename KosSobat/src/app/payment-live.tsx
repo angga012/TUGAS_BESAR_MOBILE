@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { ArrowLeft, Camera, CheckCircle2, Clock3, CreditCard, ImagePlus, Receipt, RefreshCw, Trash2 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Modal, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getPendingPaymentInvoiceIds, isNetworkError, readOfflineCache, writeOfflineCache, syncQueuedPaymentConfirmations } from '../services/offlineStorage';
@@ -24,6 +25,10 @@ type Invoice = {
 export default function PaymentScreen() {
   const { language } = useLanguage();
   const showAlert = useLocalizedAlert();
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const cameraRef = useRef<CameraView>(null);
+  const [cameraInvoiceId, setCameraInvoiceId] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [proofsByInvoice, setProofsByInvoice] = useState<Record<string, PaymentProofPhoto>>({});
   const [userId, setUserId] = useState('');
@@ -121,34 +126,42 @@ export default function PaymentScreen() {
 
   const captureProofWithCamera = async (invoiceId: string) => {
     try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        showAlert(
-          'Izin kamera diperlukan',
-          permission.canAskAgain
-            ? 'Izinkan KosSobat memakai kamera untuk memotret bukti transfer.'
-            : 'Aktifkan izin kamera KosSobat melalui Pengaturan perangkat.',
-        );
-        return;
+      if (!cameraPermission?.granted) {
+        const permission = await requestCameraPermission();
+        if (!permission.granted) {
+          showAlert(
+            'Izin kamera diperlukan',
+            permission.canAskAgain
+              ? 'Izinkan KosSobat memakai kamera untuk memotret bukti transfer.'
+              : 'Aktifkan izin kamera KosSobat melalui pengaturan perangkat atau browser.',
+          );
+          return;
+        }
       }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets[0]) {
-        const asset = result.assets[0];
-        setProofsByInvoice((current) => ({
-          ...current,
-          [invoiceId]: {
-            uri: asset.uri,
-            fileName: asset.fileName ?? `bukti-bayar-${Date.now()}.jpg`,
-            mimeType: asset.mimeType ?? 'image/jpeg',
-          },
-        }));
-      }
+      setCameraReady(false);
+      setCameraInvoiceId(invoiceId);
     } catch (cameraError) {
       showAlert('Kamera tidak dapat dibuka', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
+    }
+  };
+
+  const takeCameraPhoto = async () => {
+    if (!cameraRef.current || !cameraReady || !cameraInvoiceId) return;
+    const targetInvoiceId = cameraInvoiceId;
+    try {
+      const captured = await cameraRef.current.takePictureAsync({ quality: 0.8 });
+      if (!captured?.uri) throw new Error('Foto tidak berhasil diambil.');
+      setProofsByInvoice((current) => ({
+        ...current,
+        [targetInvoiceId]: {
+          uri: captured.uri,
+          fileName: `bukti-bayar-${Date.now()}.jpg`,
+          mimeType: 'image/jpeg',
+        },
+      }));
+      setCameraInvoiceId(null);
+    } catch (cameraError) {
+      showAlert('Foto tidak dapat diambil', cameraError instanceof Error ? cameraError.message : 'Silakan coba lagi.');
     }
   };
 
@@ -191,6 +204,44 @@ export default function PaymentScreen() {
 
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <Modal
+      visible={cameraInvoiceId !== null}
+      animationType="slide"
+      onRequestClose={() => setCameraInvoiceId(null)}>
+      <View style={styles.cameraModal}>
+        <StatusBar barStyle="light-content" backgroundColor="#000000" />
+        <CameraView
+          ref={cameraRef}
+          style={styles.cameraPreview}
+          facing="back"
+          onCameraReady={() => setCameraReady(true)}
+          onMountError={(event) => {
+            setCameraInvoiceId(null);
+            showAlert('Kamera tidak dapat dibuka', event.message);
+          }}
+        />
+        <View style={styles.cameraControls}>
+          <TouchableOpacity
+            style={styles.cameraClose}
+            onPress={() => setCameraInvoiceId(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup kamera">
+            <Text style={styles.cameraCloseText}>Tutup</Text>
+          </TouchableOpacity>
+          <View style={styles.cameraShutterArea}>
+            <TouchableOpacity
+              style={[styles.cameraShutter, !cameraReady && styles.cameraShutterDisabled]}
+              onPress={() => void takeCameraPhoto()}
+              disabled={!cameraReady}
+              accessibilityRole="button"
+              accessibilityLabel="Ambil foto bukti">
+              <View style={styles.cameraShutterInner} />
+            </TouchableOpacity>
+            <Text style={styles.cameraHint}>{cameraReady ? 'Ambil foto' : 'Menyiapkan kamera...'}</Text>
+          </View>
+        </View>
+      </View>
+    </Modal>
     <View style={styles.header}>
       <TouchableOpacity style={styles.icon} onPress={() => router.canGoBack() ? router.back() : router.replace('/home')}><ArrowLeft size={20} color="#0F172A" /></TouchableOpacity>
       <Text style={styles.heading}>Tagihan & Pembayaran</Text>
@@ -249,4 +300,14 @@ const styles = StyleSheet.create({
   proofPreviewWrap: { position: 'relative', alignSelf: 'flex-start', gap: 6 }, proofPreview: { width: 160, height: 120, borderRadius: 10, backgroundColor: '#F1F5F9' }, removeProof: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   confirmButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 11, backgroundColor: '#2563EB' }, confirmText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' }, pendingText: { fontSize: 12, color: '#92400E' }, paidRow: { flexDirection: 'row', alignItems: 'center', gap: 7 }, paidText: { fontSize: 12, color: '#15803D' },
   empty: { minHeight: 220, alignItems: 'center', justifyContent: 'center', gap: 11, padding: 24, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16 }, emptyTitle: { fontSize: 15, fontWeight: '800', color: '#0F172A' }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }, error: { fontSize: 13, color: '#B91C1C', textAlign: 'center' }, retry: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, backgroundColor: '#2563EB' }, retryText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' }, offlineBanner: { paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#FEF3C7' }, offlineText: { color: '#92400E', fontSize: 12, lineHeight: 17 },
+  cameraModal: { flex: 1, backgroundColor: '#000000' },
+  cameraPreview: { flex: 1 },
+  cameraControls: { paddingHorizontal: 20, paddingVertical: 20, backgroundColor: '#000000', flexDirection: 'row', alignItems: 'center' },
+  cameraClose: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, backgroundColor: '#1E293B' },
+  cameraCloseText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  cameraShutterArea: { flex: 1, alignItems: 'center', gap: 6, marginRight: 52 },
+  cameraShutter: { width: 68, height: 68, borderRadius: 34, borderWidth: 4, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  cameraShutterDisabled: { opacity: 0.45 },
+  cameraShutterInner: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF' },
+  cameraHint: { color: '#E2E8F0', fontSize: 12, fontWeight: '700' },
 });

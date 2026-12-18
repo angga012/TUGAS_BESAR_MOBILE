@@ -2,7 +2,8 @@
  * Memuat data beranda secara asynchronous dan memakai salinan lokal saat jaringan tidak tersedia.
  */
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { getDashboardData } from '../services/kostService';
 import { getSupabase } from '../services/supabase';
 import { isNetworkError, readOfflineCache, writeOfflineCache } from '../services/offlineStorage';
@@ -27,7 +28,7 @@ export function useKostDashboard() {
       if (!auth.session?.user) throw new Error('Silakan masuk untuk melihat data dashboard.');
       const cacheKey = `dashboard:${auth.session.user.id}`;
       const previous = await readOfflineCache<DashboardData>(cacheKey);
-      if (previous) {
+      if (previous && !isRefreshAction) {
         setData(previous.data);
         setOfflineSavedAt(previous.savedAt);
         setIsLoading(false);
@@ -58,6 +59,37 @@ export function useKostDashboard() {
   useFocusEffect(useCallback(() => {
     void loadData();
   }, [loadData]));
+
+  useEffect(() => {
+    const supabase = getSupabase();
+    if (typeof supabase.channel !== 'function') return;
+    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const channel = supabase
+      .channel(`resident-dashboard-${channelId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
+        void loadData(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
+        void loadData(true);
+      })
+      .subscribe();
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadData(true);
+      }
+    });
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void loadData(true);
+      }
+    }, 10000);
+    return () => {
+      void supabase.removeChannel(channel);
+      appStateSub.remove();
+      clearInterval(pollTimer);
+    };
+  }, [loadData]);
+
   const onRefresh = useCallback(() => { void loadData(true); }, [loadData]);
 
   return {
