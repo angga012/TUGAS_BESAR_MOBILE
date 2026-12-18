@@ -109,7 +109,8 @@ export async function registerApi(payload: {
         p_floor: normalizedFloor,
       });
       if (!error && data) {
-        availability = (Array.isArray(data) ? data[0] : data) as typeof availability;
+        const row = Array.isArray(data) ? data[0] : data;
+        availability = row as { available?: boolean; message?: string | null };
       }
     } catch {
       // RPC preflight opsional: bila migration belum dijalankan atau offline, biarkan signUp menangani.

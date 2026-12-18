@@ -7,12 +7,8 @@ import { Text, TouchableOpacity } from '../components/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotificationFeed } from '../hooks/useNotificationFeed';
 import { useUnreadMessages } from '../hooks/useUnreadMessages';
-<<<<<<< HEAD
-import { isMissingVerificationColumnError, verifySingleOwnerSession } from '../services/supabaseAuth';
-=======
 import { getSupabase } from '../services/supabase';
-import { verifySingleOwnerSession } from '../services/supabaseAuth';
->>>>>>> 31f720133f3bbfcc16689c6c411ff603660293d4
+import { isMissingVerificationColumnError, verifySingleOwnerSession } from '../services/supabaseAuth';
 import {
   findUnpaidResidentsForMonth,
   getCurrentMonthContext,
@@ -57,67 +53,9 @@ export default function OwnerHomeScreen() {
       return;
     }
     isFetchingRef.current = true;
+    let currentRefresh = refresh;
+    let currentSilent = silent;
     try {
-<<<<<<< HEAD
-      const { supabase, user, ownerName: verifiedOwnerName } = await verifySingleOwnerSession();
-      setOwnerName(verifiedOwnerName);
-      const { data, error: propertyError } = await supabase.from('properties')
-        .select('id, name, address, type, room_count, floor_count')
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (propertyError) throw propertyError;
-      setProperty(data);
-      if (!data) {
-        setOccupiedRoomCount(0);
-        setVacantRoomCount(0);
-        setTotalIncome(0);
-        setPaidInvoiceCount(0);
-        setUnpaidReminders([]);
-        setPendingVerificationCount(0);
-      } else {
-        let { data: residents, error: residentsError } = await supabase.from('resident_details')
-          .select('id, full_name, room, floor, verification_status').eq('property_id', data.id).order('room');
-        if (residentsError && isMissingVerificationColumnError(residentsError)) {
-          const fallback = await supabase.from('resident_details')
-            .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
-          residents = fallback.data as typeof residents;
-          residentsError = fallback.error;
-        }
-        if (residentsError) throw residentsError;
-        const rawResidents = (residents ?? []) as (ReminderResident & { verification_status?: string | null })[];
-        const residentList = rawResidents.filter(
-          (resident) => !resident.verification_status || resident.verification_status === 'approved',
-        );
-        const pendingCount = rawResidents.filter(
-          (resident) => resident.verification_status === 'pending',
-        ).length;
-        setPendingVerificationCount(pendingCount);
-        const occupiedSet = new Set(
-          residentList
-            .filter((resident) => resident.room && resident.floor)
-            .map((resident) => `${resident.floor}:${resident.room}`),
-        );
-        const occupiedCount = Math.min(occupiedSet.size, data.room_count);
-        setOccupiedRoomCount(occupiedCount);
-        setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
-        const residentIds = residentList.map((resident) => resident.id);
-        if (!residentIds.length) {
-          setTotalIncome(0);
-          setPaidInvoiceCount(0);
-          setUnpaidReminders([]);
-        } else {
-          const { data: allInvoices, error: invoicesError } = await supabase.from('invoices')
-            .select('id, resident_id, period, total, due_date, status').in('resident_id', residentIds);
-          if (invoicesError) throw invoicesError;
-          const invoiceList = (allInvoices ?? []) as ReminderInvoice[];
-          const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
-          setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
-          setPaidInvoiceCount(paid.length);
-=======
-      let currentRefresh = refresh;
-      let currentSilent = silent;
       do {
         pendingSilentRef.current = false;
         if (currentRefresh) setRefreshing(true);
@@ -140,12 +78,31 @@ export default function OwnerHomeScreen() {
             setTotalIncome(0);
             setPaidInvoiceCount(0);
             setUnpaidReminders([]);
+            setPendingVerificationCount(0);
           } else {
-            const { data: residents, error: residentsError } = await supabase.from('resident_details')
-              .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+            let { data: residents, error: residentsError } = await supabase.from('resident_details')
+              .select('id, full_name, room, floor, verification_status').eq('property_id', data.id).order('room');
+            if (residentsError && isMissingVerificationColumnError(residentsError)) {
+              const fallback = await supabase.from('resident_details')
+                .select('id, full_name, room, floor').eq('property_id', data.id).order('room');
+              residents = fallback.data as typeof residents;
+              residentsError = fallback.error;
+            }
             if (residentsError) throw residentsError;
-            const residentList = (residents ?? []) as ReminderResident[];
-            const occupiedCount = Math.min(residentList.length, data.room_count);
+            const rawResidents = (residents ?? []) as (ReminderResident & { verification_status?: string | null })[];
+            const residentList = rawResidents.filter(
+              (resident) => !resident.verification_status || resident.verification_status === 'approved',
+            );
+            const pendingCount = rawResidents.filter(
+              (resident) => resident.verification_status === 'pending',
+            ).length;
+            setPendingVerificationCount(pendingCount);
+            const occupiedSet = new Set(
+              residentList
+                .filter((resident) => resident.room && resident.floor)
+                .map((resident) => `${resident.floor}:${resident.room}`),
+            );
+            const occupiedCount = Math.min(occupiedSet.size, data.room_count);
             setOccupiedRoomCount(occupiedCount);
             setVacantRoomCount(Math.max(0, data.room_count - occupiedCount));
             const residentIds = residentList.map((resident) => resident.id);
@@ -161,7 +118,6 @@ export default function OwnerHomeScreen() {
               const paid = invoiceList.filter((invoice) => invoice.status === 'paid');
               setTotalIncome(paid.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0));
               setPaidInvoiceCount(paid.length);
->>>>>>> 31f720133f3bbfcc16689c6c411ff603660293d4
 
               const invoiceIds = invoiceList.map((invoice) => invoice.id);
               const { data: confirmations, error: confError } = invoiceIds.length
@@ -192,213 +148,213 @@ export default function OwnerHomeScreen() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load(false, hasLoadedRef.current);
-    }, [load]),
-  );
+useFocusEffect(
+  useCallback(() => {
+    void load(false, hasLoadedRef.current);
+  }, [load]),
+);
 
-  useEffect(() => {
-    const supabase = getSupabase();
-    const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const channel = typeof supabase.channel === 'function'
-      ? supabase
-        .channel(`owner-home-income-${channelId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
-          void load(false, true);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
-          void load(false, true);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'resident_details' }, () => {
-          void load(false, true);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'properties' }, () => {
-          void load(false, true);
-        })
-        .subscribe()
-      : null;
-
-    const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+useEffect(() => {
+  const supabase = getSupabase();
+  const channelId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const channel = typeof supabase.channel === 'function'
+    ? supabase
+      .channel(`owner-home-income-${channelId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => {
         void load(false, true);
-      }
-    });
-
-    const pollTimer = setInterval(() => {
-      if (AppState.currentState === 'active') {
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_confirmations' }, () => {
         void load(false, true);
-      }
-    }, 10000);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'resident_details' }, () => {
+        void load(false, true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'properties' }, () => {
+        void load(false, true);
+      })
+      .subscribe()
+    : null;
 
-    return () => {
-      if (channel) void supabase.removeChannel(channel);
-      appStateSub.remove();
-      clearInterval(pollTimer);
-    };
-  }, [load]);
+  const appStateSub = AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      void load(false, true);
+    }
+  });
 
-  const firstName = ownerName.trim().split(/\s+/)[0] || 'Pemilik';
-  const monthLabel = getCurrentMonthContext().monthLabel;
+  const pollTimer = setInterval(() => {
+    if (AppState.currentState === 'active') {
+      void load(false, true);
+    }
+  }, 10000);
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-      <View style={styles.header}>
-        <View style={styles.brand}>
-          <Image source={APP_LOGO} style={styles.brandLogo} resizeMode="cover" accessibilityLabel="Logo KosSobat" />
+  return () => {
+    if (channel) void supabase.removeChannel(channel);
+    appStateSub.remove();
+    clearInterval(pollTimer);
+  };
+}, [load]);
+
+const firstName = ownerName.trim().split(/\s+/)[0] || 'Pemilik';
+const monthLabel = getCurrentMonthContext().monthLabel;
+
+return (
+  <SafeAreaView style={styles.safe}>
+    <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={styles.header}>
+      <View style={styles.brand}>
+        <Image source={APP_LOGO} style={styles.brandLogo} resizeMode="cover" accessibilityLabel="Logo KosSobat" />
+      </View>
+      <View style={styles.headerText}>
+        <Text style={styles.headerEyebrow}>KOSSOBAT · PENGELOLA</Text>
+        <Text style={styles.heading}>Beranda</Text>
+      </View>
+      <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/notifications' as any)} accessibilityRole="button" accessibilityLabel="Notifikasi">
+        <Bell size={20} color="#0F172A" />
+        {hasUnread ? (
+          <View style={styles.notifBadge}>
+            <Text style={styles.notifBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+          </View>
+        ) : null}
+      </TouchableOpacity>
+    </View>
+
+    <ScrollView
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={['#2563EB']} tintColor="#2563EB" />}
+    >
+      {loading ? (
+        <View style={styles.stateCard}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat ringkasan kos...</Text></View>
+      ) : error ? (
+        <View style={styles.stateCard}>
+          <RefreshCw size={26} color="#DC2626" />
+          <Text style={styles.cardTitle}>Data belum dapat dimuat</Text>
+          <Text style={styles.muted}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
         </View>
-        <View style={styles.headerText}>
-          <Text style={styles.headerEyebrow}>KOSSOBAT · PENGELOLA</Text>
-          <Text style={styles.heading}>Beranda</Text>
-        </View>
-        <TouchableOpacity style={styles.headerButton} onPress={() => router.push('/notifications' as any)} accessibilityRole="button" accessibilityLabel="Notifikasi">
-          <Bell size={20} color="#0F172A" />
-          {hasUnread ? (
-            <View style={styles.notifBadge}>
-              <Text style={styles.notifBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+      ) : property ? (
+        <>
+          <View style={styles.welcome}>
+            <View style={styles.welcomeTop}>
+              <View>
+                <Text style={styles.welcomeEyebrow}>SELAMAT DATANG</Text>
+                <Text style={styles.welcomeTitle}>{firstName}!</Text>
+              </View>
+              <View style={styles.welcomeIcon}><Home size={21} color="#FFFFFF" /></View>
+            </View>
+            <Text style={styles.welcomeText}>Pantau aktivitas dan kebutuhan kosmu dari satu tempat.</Text>
+          </View>
+
+          <View style={styles.incomeCard}>
+            <View style={styles.incomeTopRow}>
+              <View style={styles.incomeHeaderLeft}>
+                <View style={styles.incomeIcon}><Receipt size={18} color="#FFFFFF" /></View>
+                <View style={styles.incomeLabelWrap}>
+                  <Text style={styles.incomeEyebrow}>PEMASUKAN</Text>
+                  <Text style={styles.incomeLabel}>Pembayaran penghuni</Text>
+                </View>
+              </View>
+              <View style={styles.paidBadge}>
+                <CheckCircle2 size={12} color="#15803D" />
+                <Text style={styles.paidBadgeText}>{paidInvoiceCount} lunas</Text>
+              </View>
+            </View>
+            <View style={styles.incomeBottomRow}>
+              <View style={styles.incomeAmountWrap}>
+                <Text style={styles.incomeCaption}>Total pemasukan</Text>
+                <Text style={styles.incomeAmount}>Rp {totalIncome.toLocaleString('id-ID')}</Text>
+              </View>
+              <TouchableOpacity style={styles.incomeDetailButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
+                <Text style={styles.incomeDetailText}>Lihat Detail</Text>
+                <ChevronRight size={15} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {pendingVerificationCount > 0 ? (
+            <TouchableOpacity
+              style={styles.verificationBanner}
+              activeOpacity={0.85}
+              onPress={() => router.push('/owner-rooms')}
+              accessibilityRole="button"
+              accessibilityLabel="Verifikasi pendaftar penghuni baru">
+              <View style={styles.verificationIcon}><Users size={18} color="#1D4ED8" /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.verificationTitle}>Verifikasi Penghuni Baru ({pendingVerificationCount})</Text>
+                <Text style={styles.verificationSub}>Ketuk untuk menyetujui atau menolak pendaftaran masuk kos.</Text>
+              </View>
+              <ChevronRight size={17} color="#1D4ED8" />
+            </TouchableOpacity>
+          ) : null}
+
+          {unpaidReminders.length > 0 ? (
+            <View style={styles.reminderCard}>
+              <View style={styles.reminderTop}>
+                <View style={styles.reminderIcon}><AlertTriangle size={18} color="#B45309" /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.reminderTitle}>Pengingat tagihan · {monthLabel}</Text>
+                  <Text style={styles.reminderSub}>{unpaidReminders.length} penghuni belum melakukan pembayaran bulan ini.</Text>
+                </View>
+              </View>
+              {unpaidReminders.slice(0, 4).map((item) => (
+                <Text key={item.resident.id} style={styles.reminderItem}>
+                  • {item.resident.full_name}{item.resident.room ? ` (Kamar ${item.resident.room})` : ''} — {item.status === 'belum_ditagih' ? 'belum dibuatkan tagihan' : 'belum bayar'}
+                </Text>
+              ))}
+              {unpaidReminders.length > 4 ? (
+                <Text style={styles.reminderSub}>+{unpaidReminders.length - 4} penghuni lainnya</Text>
+              ) : null}
+              <TouchableOpacity style={styles.reminderButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
+                <Text style={styles.reminderButtonText}>Beri Info / Kelola Tagihan</Text>
+                <ChevronRight size={15} color="#FFFFFF" />
+              </TouchableOpacity>
             </View>
           ) : null}
-        </TouchableOpacity>
-      </View>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} colors={['#2563EB']} tintColor="#2563EB" />}
-      >
-        {loading ? (
-          <View style={styles.stateCard}><ActivityIndicator size="large" color="#2563EB" /><Text style={styles.muted}>Memuat ringkasan kos...</Text></View>
-        ) : error ? (
-          <View style={styles.stateCard}>
-            <RefreshCw size={26} color="#DC2626" />
-            <Text style={styles.cardTitle}>Data belum dapat dimuat</Text>
-            <Text style={styles.muted}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
-          </View>
-        ) : property ? (
-          <>
-            <View style={styles.welcome}>
-              <View style={styles.welcomeTop}>
-                <View>
-                  <Text style={styles.welcomeEyebrow}>SELAMAT DATANG</Text>
-                  <Text style={styles.welcomeTitle}>{firstName}!</Text>
-                </View>
-                <View style={styles.welcomeIcon}><Home size={21} color="#FFFFFF" /></View>
-              </View>
-              <Text style={styles.welcomeText}>Pantau aktivitas dan kebutuhan kosmu dari satu tempat.</Text>
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <View><Text style={styles.sectionTitle}>Menu utama</Text><Text style={styles.sectionCaption}>Kelola kegiatan kos</Text></View>
             </View>
-
-            <View style={styles.incomeCard}>
-              <View style={styles.incomeTopRow}>
-                <View style={styles.incomeHeaderLeft}>
-                  <View style={styles.incomeIcon}><Receipt size={18} color="#FFFFFF" /></View>
-                  <View style={styles.incomeLabelWrap}>
-                    <Text style={styles.incomeEyebrow}>PEMASUKAN</Text>
-                    <Text style={styles.incomeLabel}>Pembayaran penghuni</Text>
-                  </View>
-                </View>
-                <View style={styles.paidBadge}>
-                  <CheckCircle2 size={12} color="#15803D" />
-                  <Text style={styles.paidBadgeText}>{paidInvoiceCount} lunas</Text>
-                </View>
-              </View>
-              <View style={styles.incomeBottomRow}>
-                <View style={styles.incomeAmountWrap}>
-                  <Text style={styles.incomeCaption}>Total pemasukan</Text>
-                  <Text style={styles.incomeAmount}>Rp {totalIncome.toLocaleString('id-ID')}</Text>
-                </View>
-                <TouchableOpacity style={styles.incomeDetailButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
-                  <Text style={styles.incomeDetailText}>Lihat Detail</Text>
-                  <ChevronRight size={15} color="#FFFFFF" />
+            <View style={styles.quickGrid}>
+              {QUICK_ACTIONS.map(({ title, description, icon: Icon, color, background, route }) => (
+                <TouchableOpacity key={title} style={styles.quickCard} activeOpacity={0.75} onPress={() => router.push(route)}>
+                  <View style={[styles.quickIcon, { backgroundColor: background }]}><Icon size={20} color={color} /></View>
+                  <Text style={styles.quickTitle}>{title}</Text>
+                  <Text style={styles.quickDescription}>{description}</Text>
+                  <ChevronRight size={16} color="#94A3B8" style={styles.quickChevron} />
                 </TouchableOpacity>
-              </View>
+              ))}
             </View>
-
-            {pendingVerificationCount > 0 ? (
-              <TouchableOpacity
-                style={styles.verificationBanner}
-                activeOpacity={0.85}
-                onPress={() => router.push('/owner-rooms')}
-                accessibilityRole="button"
-                accessibilityLabel="Verifikasi pendaftar penghuni baru">
-                <View style={styles.verificationIcon}><Users size={18} color="#1D4ED8" /></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.verificationTitle}>Verifikasi Penghuni Baru ({pendingVerificationCount})</Text>
-                  <Text style={styles.verificationSub}>Ketuk untuk menyetujui atau menolak pendaftaran masuk kos.</Text>
-                </View>
-                <ChevronRight size={17} color="#1D4ED8" />
-              </TouchableOpacity>
-            ) : null}
-
-            {unpaidReminders.length > 0 ? (
-              <View style={styles.reminderCard}>
-                <View style={styles.reminderTop}>
-                  <View style={styles.reminderIcon}><AlertTriangle size={18} color="#B45309" /></View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.reminderTitle}>Pengingat tagihan · {monthLabel}</Text>
-                    <Text style={styles.reminderSub}>{unpaidReminders.length} penghuni belum melakukan pembayaran bulan ini.</Text>
-                  </View>
-                </View>
-                {unpaidReminders.slice(0, 4).map((item) => (
-                  <Text key={item.resident.id} style={styles.reminderItem}>
-                    • {item.resident.full_name}{item.resident.room ? ` (Kamar ${item.resident.room})` : ''} — {item.status === 'belum_ditagih' ? 'belum dibuatkan tagihan' : 'belum bayar'}
-                  </Text>
-                ))}
-                {unpaidReminders.length > 4 ? (
-                  <Text style={styles.reminderSub}>+{unpaidReminders.length - 4} penghuni lainnya</Text>
-                ) : null}
-                <TouchableOpacity style={styles.reminderButton} activeOpacity={0.8} onPress={() => router.push('/owner-payments')}>
-                  <Text style={styles.reminderButtonText}>Beri Info / Kelola Tagihan</Text>
-                  <ChevronRight size={15} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            ) : null}
-
-            <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <View><Text style={styles.sectionTitle}>Menu utama</Text><Text style={styles.sectionCaption}>Kelola kegiatan kos</Text></View>
-              </View>
-              <View style={styles.quickGrid}>
-                {QUICK_ACTIONS.map(({ title, description, icon: Icon, color, background, route }) => (
-                  <TouchableOpacity key={title} style={styles.quickCard} activeOpacity={0.75} onPress={() => router.push(route)}>
-                    <View style={[styles.quickIcon, { backgroundColor: background }]}><Icon size={20} color={color} /></View>
-                    <Text style={styles.quickTitle}>{title}</Text>
-                    <Text style={styles.quickDescription}>{description}</Text>
-                    <ChevronRight size={16} color="#94A3B8" style={styles.quickChevron} />
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </>
-        ) : (
-          <View style={styles.stateCard}>
-            <Building2 size={30} color="#94A3B8" />
-            <Text style={styles.cardTitle}>Properti belum tersedia</Text>
-            <Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
           </View>
-        )}
-        <View style={{ height: 14 }} />
-      </ScrollView>
+        </>
+      ) : (
+        <View style={styles.stateCard}>
+          <Building2 size={30} color="#94A3B8" />
+          <Text style={styles.cardTitle}>Properti belum tersedia</Text>
+          <Text style={styles.muted}>Data properti belum ditemukan di akun ini.</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => void load()}><Text style={styles.retryText}>Coba lagi</Text></TouchableOpacity>
+        </View>
+      )}
+      <View style={{ height: 14 }} />
+    </ScrollView>
 
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Beranda aktif">
-          <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Pesan">
-          <View style={{ position: 'relative' }}>
-            <MessageSquare size={21} color="#64748B" />
-            <BlueBadge count={unreadChatCount} />
-          </View>
-          <Text style={styles.navLabel}>Pesan</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
-          <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
-  );
+    <View style={styles.bottomNav}>
+      <TouchableOpacity style={styles.navItem} accessibilityRole="button" accessibilityLabel="Beranda aktif">
+        <Home size={21} color="#2563EB" /><Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-forum')} accessibilityRole="button" accessibilityLabel="Pesan">
+        <View style={{ position: 'relative' }}>
+          <MessageSquare size={21} color="#64748B" />
+          <BlueBadge count={unreadChatCount} />
+        </View>
+        <Text style={styles.navLabel}>Pesan</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.navItem} onPress={() => router.replace('/owner-profile')} accessibilityRole="button" accessibilityLabel="Profil">
+        <User size={21} color="#64748B" /><Text style={styles.navLabel}>Profil</Text>
+      </TouchableOpacity>
+    </View>
+  </SafeAreaView>
+);
 }
 
 const styles = StyleSheet.create({
